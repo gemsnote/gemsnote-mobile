@@ -1064,6 +1064,34 @@ class AppDatabase {
         orderBy: 'server_id',
       )).map(_notebookFromRow).toList();
 
+  Future<void> reorderNotebooks(String accountId, List<String> ids) =>
+      raw.transaction((txn) async {
+        if (ids.isEmpty || ids.length != ids.toSet().length) {
+          throw StateError('invalidNotebook');
+        }
+        String? parent;
+        for (final id in ids) {
+          final rows = await txn.query(
+            'notebooks',
+            columns: ['parent_server_id'],
+            where: 'account_id=? AND server_id=?',
+            whereArgs: [accountId, id],
+          );
+          if (rows.isEmpty) throw StateError('invalidNotebook');
+          final actual = rows.single['parent_server_id'] as String;
+          parent ??= actual;
+          if (parent != actual) throw StateError('invalidParentNotebook');
+        }
+        for (var i = 0; i < ids.length; i++) {
+          await txn.update(
+            'notebooks',
+            {'sequence': i, 'is_dirty': 1},
+            where: 'account_id=? AND server_id=?',
+            whereArgs: [accountId, ids[i]],
+          );
+        }
+      });
+
   Future<void> editLocalNotebook(
     String accountId,
     String notebookId, {
@@ -1391,11 +1419,22 @@ class AppDatabase {
         .toList(growable: false);
   }
 
+  Future<Note?> cachedNote(String accountId, String noteId) async {
+    final rows = await raw.queryLargeValues(
+      'notes',
+      where: 'account_id=? AND server_id=? AND local_is_deleted=0',
+      whereArgs: [accountId, noteId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _noteFromRow(rows.single);
+  }
+
   Future<List<Note>> notes(
     String accountId, {
     String? notebookId,
     bool starredOnly = false,
     bool trashOnly = false,
+    bool includeContent = true,
   }) async {
     final clauses = <String>[
       'account_id = ?',
@@ -1410,13 +1449,35 @@ class AppDatabase {
       );
     }
     if (starredOnly) clauses.add('is_starred = 1');
-    final rows = await raw.queryLargeValues(
-      'notes',
-      where: clauses.join(' AND '),
-      whereArgs: arguments,
-      orderBy: 'updated_time DESC, server_id',
+    final rows = await raw.transaction(
+      (txn) => txn.queryLargeValues(
+        'notes',
+        columns: includeContent
+            ? null
+            : [
+                'account_id',
+                'server_id',
+                'notebook_server_id',
+                'owner_server_id',
+                'title',
+                "'' AS content",
+                'tags_json',
+                'usn',
+                'is_markdown',
+                'is_starred',
+                'is_trash',
+                'local_is_deleted',
+                'created_time',
+                'updated_time',
+              ],
+        where: clauses.join(' AND '),
+        whereArgs: arguments,
+        orderBy: 'updated_time DESC, server_id',
+      ),
     );
-    return rows.map(_noteFromRow).toList(growable: false);
+    return rows
+        .map((row) => _noteFromRow(row).copyWith(contentLoaded: includeContent))
+        .toList(growable: false);
   }
 
   Future<List<Note>> searchNotes(
@@ -1847,6 +1908,7 @@ class AppDatabase {
 
   Future<void> saveLocalNote(String accountId, Note note) =>
       raw.transaction((txn) async {
+        if (!note.contentLoaded) throw StateError('noteContentNotLoaded');
         final notebookId = await NotebookCreationJournal(
           raw,
           accountId,

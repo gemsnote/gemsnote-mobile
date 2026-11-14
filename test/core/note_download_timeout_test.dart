@@ -26,7 +26,7 @@ void main() {
   test('slow note body uses its own budget and smaller page', () async {
     final transport = StreamingClient((request) async {
       expect(request.url.path, '/api2/note/getSyncNotesWithContent');
-      expect(request.url.queryParameters['maxEntry'], '10');
+      expect(request.url.queryParameters['maxEntry'], '50');
       expect(request.url.queryParameters['afterUsn'], '7');
       return http.StreamedResponse(() async* {
         yield utf8.encode('[{"NoteId":"note","Content":"');

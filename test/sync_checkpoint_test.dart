@@ -111,18 +111,18 @@ void main() {
         Api2Client(
           httpClient: MockClient((request) async {
             if (request.url.path.endsWith('getSyncState')) {
-              return http.Response('{"LastSyncUsn":30}', 200);
+              return http.Response('{"LastSyncUsn":60}', 200);
             }
             if (!request.url.path.endsWith('getSyncNotesWithContent')) {
               return http.Response('[]', 200);
             }
-            expect(request.url.queryParameters['maxEntry'], '10');
+            expect(request.url.queryParameters['maxEntry'], '50');
             final cursor = int.parse(request.url.queryParameters['afterUsn']!);
             cursors.add(cursor);
             return http.Response(
               jsonEncode(
                 List.generate(
-                  cursor == 0 ? 10 : 1,
+                  cursor == 0 ? 50 : 1,
                   (i) => {
                     'NoteId': 'n${cursor + i + 1}',
                     'UserId': account.userId,
@@ -144,16 +144,16 @@ void main() {
           if (value.stage == SyncStage.notes) received.add(value.completed);
         },
       );
-      expect(cursors, [0, 10]);
-      expect(received, [0, 10, 11]);
-      expect(await db.notes(account.cacheKey), hasLength(11));
+      expect(cursors, [0, 50]);
+      expect(received, [0, 50, 51]);
+      expect(await db.notes(account.cacheKey), hasLength(51));
       expect(
         (await db.notes(account.cacheKey))
-            .firstWhere((n) => n.noteId == 'n11')
+            .firstWhere((n) => n.noteId == 'n51')
             .content,
-        'body 11',
+        'body 51',
       );
-      expect(await db.lastSyncUsn(account.cacheKey), 30);
+      expect(await db.lastSyncUsn(account.cacheKey), 60);
     },
   );
 

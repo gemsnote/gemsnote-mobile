@@ -33,6 +33,8 @@ class NotebookTree {
   NotebookTree(Iterable<Notebook> notebooks) {
     final sorted = notebooks.where((n) => !n.isDeleted).toList()
       ..sort((a, b) {
+        final sequence = a.sequence.compareTo(b.sequence);
+        if (sequence != 0) return sequence;
         final order = a.title.toLowerCase().compareTo(b.title.toLowerCase());
         return order != 0 ? order : a.notebookId.compareTo(b.notebookId);
       });

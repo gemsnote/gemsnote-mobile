@@ -1034,7 +1034,7 @@ class _WorkspacePageState extends State<WorkspacePage>
         );
 
   Future<void> _openNotebook(Notebook notebook) async {
-    final notes = await widget.repository.notes(
+    final notes = await widget.repository.noteSummaries(
       widget.session.account.cacheKey,
       notebookId: notebook.notebookId,
     );
@@ -1078,7 +1078,7 @@ class _WorkspacePageState extends State<WorkspacePage>
       return;
     }
     if (_showingTrash) {
-      final notes = await widget.repository.notes(
+      final notes = await widget.repository.noteSummaries(
         widget.session.account.cacheKey,
         trashOnly: true,
       );
@@ -1091,7 +1091,7 @@ class _WorkspacePageState extends State<WorkspacePage>
 
   Future<void> _openAllNotes() async {
     try {
-      final notes = await widget.repository.notes(
+      final notes = await widget.repository.noteSummaries(
         widget.session.account.cacheKey,
       );
       if (!mounted) return;
@@ -1114,7 +1114,7 @@ class _WorkspacePageState extends State<WorkspacePage>
 
   Future<void> _openStarred() async {
     try {
-      final notes = await widget.repository.notes(
+      final notes = await widget.repository.noteSummaries(
         widget.session.account.cacheKey,
         starredOnly: true,
       );
@@ -1137,7 +1137,7 @@ class _WorkspacePageState extends State<WorkspacePage>
 
   Future<void> _openTrash() async {
     _selectedTag = null;
-    final notes = await widget.repository.notes(
+    final notes = await widget.repository.noteSummaries(
       widget.session.account.cacheKey,
       trashOnly: true,
     );
@@ -1220,7 +1220,26 @@ class _WorkspacePageState extends State<WorkspacePage>
     if (mounted) await _reloadNotes();
   }
 
+  bool _loadingNoteBody = false;
   Future<void> _openReader(Note note) async {
+    if (_loadingNoteBody) return;
+    _loadingNoteBody = true;
+    try {
+      note = await widget.repository.noteForReading(
+        widget.session.account.cacheKey,
+        note,
+      );
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(trNow(context, 'm0295', [error]))),
+        );
+      }
+      return;
+    } finally {
+      _loadingNoteBody = false;
+    }
+    if (!mounted) return;
     if (note.isShared) {
       await _openReceivedShares(note.noteId);
       return;
@@ -1952,6 +1971,57 @@ class _WorkspacePageState extends State<WorkspacePage>
     }
   }
 
+  bool _reorderingNotebooks = false;
+  Future<void> _reorderNotebook(
+    String sourceId,
+    Notebook target, {
+    bool after = false,
+  }) async {
+    if (_reorderingNotebooks) return;
+    setState(() => _reorderingNotebooks = true);
+    try {
+      final books = await widget.repository.notebooks(
+        widget.session.account.cacheKey,
+      );
+      final source = books.where((b) => b.notebookId == sourceId).firstOrNull;
+      if (source == null ||
+          source.parentNotebookId != target.parentNotebookId) {
+        return;
+      }
+      final ordered = NotebookTree(books)
+          .visibleRows(books.map((b) => b.notebookId).toSet())
+          .where((r) => r.notebook.parentNotebookId == target.parentNotebookId)
+          .map((r) => r.notebook.notebookId)
+          .toList();
+      ordered.remove(sourceId);
+      ordered.insert(
+        ordered.indexOf(target.notebookId) + (after ? 1 : 0),
+        sourceId,
+      );
+      await widget.repository.reorderNotebooks(widget.session, ordered);
+      if (mounted) {
+        setState(
+          () => _notebooks = widget.repository.notebooks(
+            widget.session.account.cacheKey,
+          ),
+        );
+      }
+      await _refreshPending();
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppStrings.snapshot(context).translateMessage(error.toString()),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _reorderingNotebooks = false);
+    }
+  }
+
   Future<void> _moveNotebook(Notebook notebook) async {
     final parent = await showDialog<String>(
       context: context,
@@ -2343,120 +2413,165 @@ class _WorkspacePageState extends State<WorkspacePage>
               }
               final row = rows[index - 2];
               final notebook = row.notebook;
-              return ListTile(
-                key: ValueKey(notebook.notebookId),
-                contentPadding: EdgeInsets.only(
-                  left: 8 + row.depth.clamp(0, 5) * 12.0,
-                  right: 8,
-                ),
-                leading: row.hasChildren
-                    ? IconButton(
-                        tooltip:
-                            _expandedNotebooks.contains(notebook.notebookId)
-                            ? tr(context, 'm0525')
-                            : tr(context, 'm0526'),
-                        icon: Icon(
-                          _expandedNotebooks.contains(notebook.notebookId)
-                              ? Icons.expand_more
-                              : Icons.chevron_right,
-                        ),
-                        onPressed: () => setState(() {
-                          if (!_expandedNotebooks.remove(notebook.notebookId)) {
-                            _expandedNotebooks.add(notebook.notebookId);
-                          }
-                        }),
-                      )
-                    : const SizedBox(
-                        width: 48,
-                        child: Icon(Icons.folder_outlined),
+              return Builder(
+                builder: (targetContext) => DragTarget<String>(
+                  onWillAcceptWithDetails: (details) =>
+                      !_reorderingNotebooks &&
+                      details.data != notebook.notebookId &&
+                      notebooks.any(
+                        (book) =>
+                            book.notebookId == details.data &&
+                            book.parentNotebookId == notebook.parentNotebookId,
                       ),
-                title: Tooltip(
-                  message: notebook.title,
-                  child: Text(
-                    notebook.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (notebook.isDirty)
-                      Tooltip(
-                        message: tr(context, 'm0527'),
-                        child: Icon(
-                          Icons.circle,
-                          size: 8,
-                          color: Color(0xff173d38),
-                        ),
+                  onAcceptWithDetails: (details) {
+                    final object = targetContext.findRenderObject();
+                    final box = object is RenderBox ? object : null;
+                    final after =
+                        box != null &&
+                        box.globalToLocal(details.offset).dy >
+                            box.size.height / 2;
+                    _reorderNotebook(details.data, notebook, after: after);
+                  },
+                  builder: (context, candidates, rejected) => ListTile(
+                    tileColor: candidates.isNotEmpty
+                        ? Theme.of(context).colorScheme.primaryContainer
+                        : null,
+
+                    key: ValueKey(notebook.notebookId),
+                    contentPadding: EdgeInsets.only(
+                      left: 8 + row.depth.clamp(0, 5) * 12.0,
+                      right: 8,
+                    ),
+                    leading: row.hasChildren
+                        ? IconButton(
+                            tooltip:
+                                _expandedNotebooks.contains(notebook.notebookId)
+                                ? tr(context, 'm0525')
+                                : tr(context, 'm0526'),
+                            icon: Icon(
+                              _expandedNotebooks.contains(notebook.notebookId)
+                                  ? Icons.expand_more
+                                  : Icons.chevron_right,
+                            ),
+                            onPressed: () => setState(() {
+                              if (!_expandedNotebooks.remove(
+                                notebook.notebookId,
+                              )) {
+                                _expandedNotebooks.add(notebook.notebookId);
+                              }
+                            }),
+                          )
+                        : const SizedBox(
+                            width: 48,
+                            child: Icon(Icons.folder_outlined),
+                          ),
+                    title: Tooltip(
+                      message: notebook.title,
+                      child: Text(
+                        notebook.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    Text('${notebook.numberNotes}'),
-                    PopupMenuButton<String>(
-                      onSelected: (action) {
-                        if (action == 'import') _importNote(notebook);
-                        if (action == 'export') _exportNotebook(notebook);
-                        if (action == 'rename') {
-                          _editNotebook(existing: notebook);
-                        }
-                        if (action == 'child') {
-                          _editNotebook(parentId: notebook.notebookId);
-                        }
-                        if (action == 'move') _moveNotebook(notebook);
-                        if (action == 'delete') _deleteNotebook(notebook);
-                        if (action == 'recoverCreation' ||
-                            action == 'reviewConflict') {
-                          _recoverNotebook(notebook);
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'child',
-                          child: Text(tr(context, 'm0330')),
-                        ),
-                        PopupMenuItem(
-                          value: 'rename',
-                          child: Text(tr(context, 'm0528')),
-                        ),
-                        PopupMenuItem(
-                          value: 'move',
-                          child: Text(tr(context, 'm0168')),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Text(tr(context, 'm0672')),
-                        ),
-                        const PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: 'import',
-                          enabled: !_syncing && !_loggingOut,
-                          child: Text(tr(context, 'm0136')),
-                        ),
-                        PopupMenuItem(
-                          value: 'export',
-                          enabled:
-                              !_exportingNotebook && !_syncing && !_loggingOut,
-                          child: Text(
-                            tr(
-                              context,
-                              _exportingNotebook ? 'm0283' : 'notebookExport',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        LongPressDraggable<String>(
+                          data: notebook.notebookId,
+                          maxSimultaneousDrags: _reorderingNotebooks ? 0 : 1,
+                          feedback: Material(
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(notebook.title),
                             ),
                           ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(Icons.drag_handle),
+                          ),
                         ),
-                        if (notebook.usn > 0 && notebook.isDirty)
-                          PopupMenuItem(
-                            value: 'reviewConflict',
-                            child: Text(tr(context, 'notebookReviewTitle')),
+                        if (notebook.isDirty)
+                          Tooltip(
+                            message: tr(context, 'm0527'),
+                            child: Icon(
+                              Icons.circle,
+                              size: 8,
+                              color: Color(0xff173d38),
+                            ),
                           ),
-                        if (notebook.usn == 0)
-                          PopupMenuItem(
-                            value: 'recoverCreation',
-                            child: Text(tr(context, 'm0529')),
-                          ),
+                        Text('${notebook.numberNotes}'),
+                        PopupMenuButton<String>(
+                          onSelected: (action) {
+                            if (action == 'import') _importNote(notebook);
+                            if (action == 'export') _exportNotebook(notebook);
+                            if (action == 'rename') {
+                              _editNotebook(existing: notebook);
+                            }
+                            if (action == 'child') {
+                              _editNotebook(parentId: notebook.notebookId);
+                            }
+                            if (action == 'move') _moveNotebook(notebook);
+                            if (action == 'delete') _deleteNotebook(notebook);
+                            if (action == 'recoverCreation' ||
+                                action == 'reviewConflict') {
+                              _recoverNotebook(notebook);
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'child',
+                              child: Text(tr(context, 'm0330')),
+                            ),
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text(tr(context, 'm0528')),
+                            ),
+                            PopupMenuItem(
+                              value: 'move',
+                              child: Text(tr(context, 'm0168')),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text(tr(context, 'm0672')),
+                            ),
+                            const PopupMenuDivider(),
+                            PopupMenuItem(
+                              value: 'import',
+                              enabled: !_syncing && !_loggingOut,
+                              child: Text(tr(context, 'm0136')),
+                            ),
+                            PopupMenuItem(
+                              value: 'export',
+                              enabled:
+                                  !_exportingNotebook &&
+                                  !_syncing &&
+                                  !_loggingOut,
+                              child: Text(
+                                tr(
+                                  context,
+                                  _exportingNotebook
+                                      ? 'm0283'
+                                      : 'notebookExport',
+                                ),
+                              ),
+                            ),
+                            if (notebook.usn > 0 && notebook.isDirty)
+                              PopupMenuItem(
+                                value: 'reviewConflict',
+                                child: Text(tr(context, 'notebookReviewTitle')),
+                              ),
+                            if (notebook.usn == 0)
+                              PopupMenuItem(
+                                value: 'recoverCreation',
+                                child: Text(tr(context, 'm0529')),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
-                  ],
+                    onTap: () => _openNotebook(notebook),
+                  ),
                 ),
-                onTap: () => _openNotebook(notebook),
               );
             },
           );

@@ -1958,6 +1958,9 @@ class AuthRepository {
     );
   }
 
+  Future<void> reorderNotebooks(StoredSession session, List<String> ids) =>
+      _database.reorderNotebooks(session.account.cacheKey, ids);
+
   Future<void> moveNotebook(
     StoredSession session,
     String notebookId,
@@ -2000,6 +2003,31 @@ class AuthRepository {
       notebookId: notebookId,
       starredOnly: starredOnly,
       trashOnly: trashOnly,
+    );
+    if (starredOnly || trashOnly) return own;
+    final ids = own.map((n) => n.noteId).toSet();
+    return [
+      ...own,
+      ...(await _placedSharedNotes(accountId)).where(
+        (n) =>
+            !ids.contains(n.noteId) &&
+            (notebookId == null || n.notebookId == notebookId),
+      ),
+    ];
+  }
+
+  Future<List<Note>> noteSummaries(
+    String accountId, {
+    String? notebookId,
+    bool starredOnly = false,
+    bool trashOnly = false,
+  }) async {
+    final own = await _database.notes(
+      accountId,
+      notebookId: notebookId,
+      starredOnly: starredOnly,
+      trashOnly: trashOnly,
+      includeContent: false,
     );
     if (starredOnly || trashOnly) return own;
     final ids = own.map((n) => n.noteId).toSet();
@@ -2271,6 +2299,7 @@ class AuthRepository {
     Note source,
     String notebookId,
   ) async {
+    source = await noteForReading(session.account.cacheKey, source);
     if (source.userId != session.account.userId) {
       throw StateError('只能复制当前账号的个人笔记');
     }
@@ -2570,8 +2599,20 @@ class AuthRepository {
     List<String> tags,
   ) => _database.saveNoteTags(session.account.cacheKey, noteId, tags);
 
-  Future<void> saveNote(StoredSession session, Note note) =>
-      _database.saveLocalNote(session.account.cacheKey, note);
+  Future<Note> noteForReading(String accountId, Note note) async {
+    if (note.contentLoaded) return note;
+    final full = await _database.cachedNote(accountId, note.noteId);
+    if (full == null) throw StateError('noteIdNotExists');
+    return full;
+  }
+
+  Future<void> saveNote(StoredSession session, Note note) async {
+    if (!note.contentLoaded) {
+      final full = await noteForReading(session.account.cacheKey, note);
+      note = note.copyWith(content: full.content, contentLoaded: true);
+    }
+    await _database.saveLocalNote(session.account.cacheKey, note);
+  }
 
   Future<void> _inActiveSession(
     StoredSession session,

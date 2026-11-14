@@ -55,6 +55,8 @@ void main() {
           account: account,
           notebooks: [
             Notebook.fromJson({'NotebookId': 'book', 'Title': 'My book'}),
+            Notebook.fromJson({'NotebookId': 'alpha', 'Title': 'Alpha book'}),
+            Notebook.fromJson({'NotebookId': 'zulu', 'Title': 'Zulu book'}),
           ],
           tags: [],
           lastSyncUsn: 3,
@@ -115,6 +117,22 @@ void main() {
       }
 
       await settle();
+      final drag = find.descendant(
+        of: find.widgetWithText(ListTile, 'Alpha book'),
+        matching: find.byIcon(Icons.drag_handle),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(drag));
+      await tester.pump(const Duration(milliseconds: 600));
+      final target = tester.getRect(find.widgetWithText(ListTile, 'Zulu book'));
+      await gesture.moveTo(Offset(target.center.dx, target.bottom - 4));
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await settle();
+      await tester.runAsync(() async {
+        final ordered = await db.notebooks(account.cacheKey);
+        expect(ordered.firstWhere((b) => b.notebookId == 'alpha').sequence, 2);
+        expect(ordered.every((b) => b.parentNotebookId.isEmpty), isTrue);
+      });
       expect(repo.sharedLoads, 0); // Shared is loaded only when first selected.
       expect(find.text('我共享的'), findsOneWidget);
       expect(find.text('共享笔记'), findsNothing);

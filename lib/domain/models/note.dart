@@ -14,6 +14,7 @@ class Note {
     required this.createdTime,
     required this.updatedTime,
     this.isShared = false,
+    this.contentLoaded = true,
   });
 
   final String noteId;
@@ -30,6 +31,8 @@ class Note {
   final String createdTime;
   final String updatedTime;
   final bool isShared;
+  // List rows omit bodies; never persist their empty content as an edit.
+  final bool contentLoaded;
 
   Note copyWith({
     String? noteId,
@@ -46,8 +49,10 @@ class Note {
     String? createdTime,
     String? updatedTime,
     bool? isShared,
+    bool? contentLoaded,
   }) => Note(
     isShared: isShared ?? this.isShared,
+    contentLoaded: contentLoaded ?? this.contentLoaded,
     noteId: noteId ?? this.noteId,
     notebookId: notebookId ?? this.notebookId,
     userId: userId ?? this.userId,

@@ -47,7 +47,7 @@ class Api2Client {
   }) : _http = httpClient ?? http.Client();
 
   static const requiredApiVersion = '1.1.0';
-  static const syncNotePageSize = 10;
+  static const syncNotePageSize = 50;
   final String clientVersion;
   final http.Client _http;
   final Duration requestTimeout;
