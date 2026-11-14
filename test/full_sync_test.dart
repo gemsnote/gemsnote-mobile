@@ -8,7 +8,9 @@ import 'package:gemsnote/domain/models/account.dart';
 import 'package:gemsnote/domain/models/note.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+
+import 'support/sync_batches.dart';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/created_note.dart';
@@ -68,7 +70,7 @@ void main() {
       Map<String, Object?>? created;
       final sync = SyncCoordinator(
         Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             final path = request.url.path;
             paths.add(path);
             if (path.endsWith('/add')) {
@@ -101,7 +103,7 @@ void main() {
                 200,
               );
             }
-            if (path.endsWith('getSyncNotesWithContent')) {
+            if (path.endsWith('getSyncNotes')) {
               return http.Response(
                 jsonEncode([
                   {
@@ -141,7 +143,7 @@ void main() {
         token: 'test',
         onProgress: progress.add,
       );
-      if (mode == 'success') {
+      if (mode == 'success' || mode == 'concurrentEdit') {
         await operation;
         expect(
           (await db.notes(account.cacheKey)).map((n) => n.noteId),
@@ -152,7 +154,20 @@ void main() {
           'Recovered book',
         );
         expect(await db.lastSyncUsn(account.cacheKey), 20);
-        expect(await db.pendingNoteIds(account.cacheKey), isEmpty);
+        if (mode == 'concurrentEdit') {
+          expect(
+            await db.pendingNoteIds(account.cacheKey),
+            contains(draft.noteId),
+          );
+          expect(
+            (await db.notes(account.cacheKey))
+                .firstWhere((n) => n.noteId == draft.noteId)
+                .content,
+            'must survive',
+          );
+        } else {
+          expect(await db.pendingNoteIds(account.cacheKey), isEmpty);
+        }
         expect(progress.first.stage, SyncStage.uploading);
         expect(progress.last.stage, SyncStage.saving);
       } else {
@@ -199,7 +214,7 @@ void main() {
       Map<String, Object?>? created;
       final sync = SyncCoordinator(
         Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             if (request.method == 'POST') {
               uploads++;
               await gate.future;

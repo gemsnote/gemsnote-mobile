@@ -1419,6 +1419,21 @@ class AppDatabase {
         .toList(growable: false);
   }
 
+  Future<Map<String, int>> cachedNoteVersions(
+    String accountId,
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return {};
+    final marks = List.filled(ids.length, '?').join(',');
+    final rows = await raw.rawQuery(
+      'SELECT server_id,usn FROM notes WHERE account_id=? AND local_is_deleted=0 AND content IS NOT NULL AND server_id IN ($marks)',
+      [accountId, ...ids],
+    );
+    return {
+      for (final row in rows) row['server_id']! as String: row['usn']! as int,
+    };
+  }
+
   Future<Note?> cachedNote(String accountId, String noteId) async {
     final rows = await raw.queryLargeValues(
       'notes',

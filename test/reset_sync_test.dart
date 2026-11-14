@@ -7,7 +7,9 @@ import 'package:gemsnote/domain/models/account.dart';
 import 'package:gemsnote/domain/models/note.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+
+import 'support/sync_batches.dart';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -61,7 +63,7 @@ void main() {
     test('reset snapshot: $mode', () async {
       final sync = SyncCoordinator(
         Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             expect(
               request.method,
               'GET',
@@ -79,7 +81,7 @@ void main() {
                 200,
               );
             }
-            if (request.url.path.endsWith('getSyncNotesWithContent')) {
+            if (request.url.path.endsWith('getSyncNotes')) {
               return http.Response(
                 jsonEncode([
                   {

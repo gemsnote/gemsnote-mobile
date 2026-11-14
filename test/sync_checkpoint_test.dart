@@ -7,7 +7,9 @@ import 'package:gemsnote/data/database/app_database.dart';
 import 'package:gemsnote/domain/models/account.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+
+import 'support/sync_batches.dart';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -41,7 +43,7 @@ void main() {
       var round = 0;
       final sync = SyncCoordinator(
         Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             final path = request.url.path;
             if (path.endsWith('getSyncState')) {
               round++;
@@ -70,7 +72,7 @@ void main() {
                 200,
               );
             }
-            if (path.endsWith('getSyncNotesWithContent')) {
+            if (path.endsWith('getSyncNotes')) {
               return http.Response(
                 jsonEncode([
                   {
@@ -109,20 +111,20 @@ void main() {
       final received = <int>[];
       final sync = SyncCoordinator(
         Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             if (request.url.path.endsWith('getSyncState')) {
-              return http.Response('{"LastSyncUsn":60}', 200);
+              return http.Response('{"LastSyncUsn":600}', 200);
             }
-            if (!request.url.path.endsWith('getSyncNotesWithContent')) {
+            if (!request.url.path.endsWith('getSyncNotes')) {
               return http.Response('[]', 200);
             }
-            expect(request.url.queryParameters['maxEntry'], '50');
+            expect(request.url.queryParameters['maxEntry'], '500');
             final cursor = int.parse(request.url.queryParameters['afterUsn']!);
             cursors.add(cursor);
             return http.Response(
               jsonEncode(
                 List.generate(
-                  cursor == 0 ? 50 : 1,
+                  cursor == 0 ? 500 : 1,
                   (i) => {
                     'NoteId': 'n${cursor + i + 1}',
                     'UserId': account.userId,
@@ -144,30 +146,26 @@ void main() {
           if (value.stage == SyncStage.notes) received.add(value.completed);
         },
       );
-      expect(cursors, [0, 50]);
-      expect(received, [0, 50, 51]);
-      expect(await db.notes(account.cacheKey), hasLength(51));
+      expect(cursors, [0, 500]);
+      expect(received, [0, for (var i = 20; i <= 500; i += 20) i, 501]);
+      expect(await db.notes(account.cacheKey), hasLength(501));
       expect(
         (await db.notes(account.cacheKey))
-            .firstWhere((n) => n.noteId == 'n51')
+            .firstWhere((n) => n.noteId == 'n501')
             .content,
-        'body 51',
+        'body 501',
       );
-      expect(await db.lastSyncUsn(account.cacheKey), 60);
+      expect(await db.lastSyncUsn(account.cacheKey), 600);
     },
   );
 
-  for (final endpoint in [
-    'getSyncNotebooks',
-    'getSyncNotesWithContent',
-    'getSyncTags',
-  ]) {
+  for (final endpoint in ['getSyncNotebooks', 'getSyncNotes', 'getSyncTags']) {
     test(
       'stalled $endpoint fails without committing partial data or cursor',
       () async {
         final sync = SyncCoordinator(
           Api2Client(
-            httpClient: MockClient((request) async {
+            httpClient: syncMockClient((request) async {
               if (request.url.path.endsWith('getSyncState')) {
                 return http.Response('{"LastSyncUsn":10}', 200);
               }
@@ -175,8 +173,8 @@ void main() {
                 return http.Response(
                   jsonEncode(
                     List.generate(
-                      endpoint == 'getSyncNotesWithContent'
-                          ? Api2Client.syncNotePageSize
+                      endpoint == 'getSyncNotes'
+                          ? Api2Client.syncMetadataPageSize
                           : 100,
                       (i) => {
                         'Usn': 5,
@@ -211,7 +209,7 @@ void main() {
       var fail = true;
       final sync = SyncCoordinator(
         Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             if (request.url.path.endsWith('getSyncState')) {
               return http.Response('{"LastSyncUsn":10}', 200);
             }
@@ -250,7 +248,7 @@ void main() {
     test('invalid or regressed sync state is rejected: $state', () async {
       final sync = SyncCoordinator(
         Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             expect(request.url.path, '/api2/user/getSyncState');
             expect(request.method, 'GET');
             expect(request.headers.values, contains('Bearer test-token'));

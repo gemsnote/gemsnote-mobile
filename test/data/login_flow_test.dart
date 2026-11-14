@@ -8,7 +8,9 @@ import 'package:gemsnote/domain/models/account.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+
+import '../support/sync_batches.dart';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'cached_login_test.dart' show MemorySessions;
@@ -23,7 +25,7 @@ void main() {
     addTearDown(db.raw.close);
     final sessions = MemorySessions();
     final api = Api2Client(
-      httpClient: MockClient(
+      httpClient: syncMockClient(
         (_) async => http.Response(
           jsonEncode({
             'Ok': true,
@@ -88,7 +90,7 @@ void main() {
         final sessions = MemorySessions();
         final paths = <String>[];
         final api = Api2Client(
-          httpClient: MockClient((request) async {
+          httpClient: syncMockClient((request) async {
             paths.add(request.url.path);
             if (request.url.path.endsWith('/auth/login')) {
               return http.Response(
@@ -114,7 +116,7 @@ void main() {
             if (failed) {
               return http.Response('{"Ok":false,"Msg":"offline"}', 503);
             }
-            if (request.url.path.endsWith('getSyncNotesWithContent')) {
+            if (request.url.path.endsWith('getSyncNotes')) {
               return http.Response(
                 '[{"NoteId":"remote","Content":"body","Usn":2}]',
                 200,

@@ -47,7 +47,8 @@ class Api2Client {
   }) : _http = httpClient ?? http.Client();
 
   static const requiredApiVersion = '1.1.0';
-  static const syncNotePageSize = 50;
+  static const syncNotePageSize = 20;
+  static const syncMetadataPageSize = 500;
   final String clientVersion;
   final http.Client _http;
   final Duration requestTimeout;
@@ -826,6 +827,114 @@ class Api2Client {
     return data.map(Notebook.fromJson).toList(growable: false);
   }
 
+  Future<List<Note>> getNoteMetadata({
+    required Uri server,
+    required String token,
+    required int afterUsn,
+  }) async {
+    final data = await _requestList(
+      server: server,
+      path: '/api2/note/getSyncNotes',
+      token: token,
+      query: {'afterUsn': '$afterUsn', 'maxEntry': '$syncMetadataPageSize'},
+    );
+    return data
+        .map((item) => Note.fromJson(item).copyWith(contentLoaded: false))
+        .toList(growable: false);
+  }
+
+  Future<List<Note>> getNoteContents({
+    required Uri server,
+    required String token,
+    required List<String> noteIds,
+  }) async {
+    if (noteIds.isEmpty) return [];
+    if (noteIds.length > syncNotePageSize) {
+      final all = <Note>[];
+      for (var i = 0; i < noteIds.length; i += syncNotePageSize) {
+        all.addAll(
+          await getNoteContents(
+            server: server,
+            token: token,
+            noteIds: noteIds.sublist(
+              i,
+              (i + syncNotePageSize).clamp(0, noteIds.length),
+            ),
+          ),
+        );
+      }
+      return all;
+    }
+    ApiException? failure;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      Cancellation.current?.check();
+      try {
+        final value = await _request(
+          server: server,
+          path: '/api2/note/getNoteContents',
+          method: 'POST',
+          token: token,
+          body: {'noteIds': noteIds},
+          timeout: noteContentTimeout,
+        );
+        if (value is! List || value.length != noteIds.length) {
+          throw const ApiException('invalidResponse');
+        }
+        final expected = noteIds.toSet();
+        if (expected.length != noteIds.length) {
+          throw const ApiException('invalidResponse');
+        }
+        final notes = <Note>[];
+        for (final entry in value) {
+          final item = _map(entry);
+          final note = Note.fromJson(item);
+          if (!expected.remove(note.noteId) || item['Content'] is! String) {
+            throw const ApiException('invalidResponse');
+          }
+          notes.add(note);
+        }
+        return notes;
+      } on ApiException catch (error) {
+        failure = error;
+        if (error.statusCode == 413 ||
+            (noteIds.length > 1 &&
+                (error.code == 'networkUnavailable' ||
+                    error.code == 'requestTimedOut' ||
+                    error.code == 'noteDownloadTimedOut'))) {
+          break;
+        }
+        final retry =
+            error.code == 'networkUnavailable' ||
+            error.code == 'requestTimedOut' ||
+            error.code == 'noteDownloadTimedOut' ||
+            (error.statusCode ?? 0) >= 500;
+        if (!retry) rethrow;
+        if (attempt < 2) {
+          await Future<void>.delayed(
+            Duration(milliseconds: 300 * (attempt + 1)),
+          );
+        }
+      }
+    }
+    Cancellation.current?.check();
+    if (noteIds.length > 1) {
+      final mid = noteIds.length ~/ 2;
+      return [
+        ...await getNoteContents(
+          server: server,
+          token: token,
+          noteIds: noteIds.sublist(0, mid),
+        ),
+        ...await getNoteContents(
+          server: server,
+          token: token,
+          noteIds: noteIds.sublist(mid),
+        ),
+      ];
+    }
+    throw failure!;
+  }
+
   Future<List<Note>> getNotesWithContent({
     required Uri server,
     required String token,
@@ -1602,7 +1711,8 @@ class Api2Client {
     } on TimeoutException {
       Cancellation.current?.check();
       throw ApiException(
-        path == '/api2/note/getSyncNotesWithContent'
+        (path == '/api2/note/getSyncNotesWithContent' ||
+                path == '/api2/note/getNoteContents')
             ? 'noteDownloadTimedOut'
             : 'requestTimedOut',
       );

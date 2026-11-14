@@ -9,7 +9,9 @@ import 'package:gemsnote/domain/models/notebook.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+
+import '../support/sync_batches.dart';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'cached_login_test.dart' show MemorySessions;
@@ -54,7 +56,7 @@ void main() {
       lastSyncUsn: 5,
     );
     final api = Api2Client(
-      httpClient: MockClient((request) async {
+      httpClient: syncMockClient((request) async {
         expect(request.url.path, startsWith('/api2/'));
         expect(request.headers.values, contains('Bearer token'));
         Object? result;
@@ -132,7 +134,7 @@ void main() {
           );
           result = (switch (route) {
             'getSyncNotebooks' => [book],
-            'getSyncNotesWithContent' => notes,
+            'getSyncNotes' => notes,
             'getSyncTags' => tags,
             _ => throw StateError('Unexpected GET $route'),
           }).where((row) => (row['Usn'] as int) > after).toList();

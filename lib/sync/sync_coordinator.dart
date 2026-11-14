@@ -686,7 +686,13 @@ class SyncCoordinator {
       onProgress,
       afterUsn: 0,
     );
-    final notes = await _allNotes(account, token, onProgress, afterUsn: 0);
+    final notes = await _allNotes(
+      account,
+      token,
+      onProgress,
+      afterUsn: 0,
+      forceAll: true,
+    );
     final tags = await _allTags(account, token, onProgress, afterUsn: 0);
     onProgress?.call(SyncProgress(SyncStage.saving, notes.length));
     Cancellation.current?.check();
@@ -733,25 +739,64 @@ class SyncCoordinator {
     String token,
     SyncProgressCallback? progress, {
     required int afterUsn,
+    bool forceAll = false,
   }) async {
     final result = <Note>[];
+    var cursor = afterUsn, checked = 0;
     progress?.call(SyncProgress(SyncStage.notes, 0));
-    var cursor = afterUsn;
     while (true) {
-      final page = await _api.getNotesWithContent(
+      final metadata = await _api.getNoteMetadata(
         server: account.server,
         token: token,
         afterUsn: cursor,
       );
-      result.addAll(page);
-      progress?.call(SyncProgress(SyncStage.notes, result.length));
-      if (page.isEmpty || page.length < Api2Client.syncNotePageSize) break;
-      final next = page.fold<int>(
+      if (metadata.isEmpty) break;
+      final next = metadata.fold<int>(
         cursor,
-        (usn, item) => item.usn > usn ? item.usn : usn,
+        (usn, n) => n.usn > usn ? n.usn : usn,
       );
       if (next <= cursor) throw StateError('noteSyncCursorStalled');
+      final cached = forceAll
+          ? <String, int>{}
+          : await _database.cachedNoteVersions(
+              account.cacheKey,
+              metadata.map((n) => n.noteId).toList(),
+            );
+      final pending = metadata
+          .where((n) => !n.isDeleted && (forceAll || cached[n.noteId] != n.usn))
+          .toList();
+      final byId = {for (final n in metadata) n.noteId: n};
+      var pageCompleted = metadata.length - pending.length;
+      for (
+        var start = 0;
+        start < pending.length;
+        start += Api2Client.syncNotePageSize
+      ) {
+        final chunk = pending.sublist(
+          start,
+          (start + Api2Client.syncNotePageSize).clamp(0, pending.length),
+        );
+        final bodies = await _api.getNoteContents(
+          server: account.server,
+          token: token,
+          noteIds: chunk.map((n) => n.noteId).toList(),
+        );
+        for (final note in bodies) {
+          if (note.usn < byId[note.noteId]!.usn) {
+            throw StateError('noteSyncCursorStalled');
+          }
+          result.add(note);
+        }
+        pageCompleted += chunk.length;
+        progress?.call(SyncProgress(SyncStage.notes, checked + pageCompleted));
+      }
+      result.addAll(metadata.where((n) => n.isDeleted));
+      checked += metadata.length;
+      if (pending.isEmpty) {
+        progress?.call(SyncProgress(SyncStage.notes, checked));
+      }
       cursor = next;
+      if (metadata.length < Api2Client.syncMetadataPageSize) break;
     }
     return result;
   }
