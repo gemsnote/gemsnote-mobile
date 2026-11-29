@@ -15,6 +15,7 @@ class Note {
     required this.updatedTime,
     this.isShared = false,
     this.contentLoaded = true,
+    this.blockExternalMedia = false,
   });
 
   final String noteId;
@@ -33,6 +34,7 @@ class Note {
   final bool isShared;
   // List rows omit bodies; never persist their empty content as an edit.
   final bool contentLoaded;
+  final bool blockExternalMedia;
 
   Note copyWith({
     String? noteId,
@@ -50,9 +52,11 @@ class Note {
     String? updatedTime,
     bool? isShared,
     bool? contentLoaded,
+    bool? blockExternalMedia,
   }) => Note(
     isShared: isShared ?? this.isShared,
     contentLoaded: contentLoaded ?? this.contentLoaded,
+    blockExternalMedia: blockExternalMedia ?? this.blockExternalMedia,
     noteId: noteId ?? this.noteId,
     notebookId: notebookId ?? this.notebookId,
     userId: userId ?? this.userId,
@@ -70,6 +74,7 @@ class Note {
 
   factory Note.fromJson(Map<String, Object?> json) => Note(
     isShared: json['IsShared'] == true,
+    blockExternalMedia: json['BlockExternalMedia'] == true,
     noteId: json['NoteId']?.toString() ?? '',
     notebookId: json['NotebookId']?.toString() ?? '',
     userId: json['UserId']?.toString() ?? '',

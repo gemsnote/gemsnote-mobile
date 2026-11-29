@@ -18,6 +18,7 @@ class SharedNote {
     'Title': note.title,
     'Tags': note.tags,
     'IsMarkdown': note.isMarkdown,
+    'BlockExternalMedia': note.blockExternalMedia,
     'CreatedTime': note.createdTime,
     'UpdatedTime': note.updatedTime,
     'Version': version,

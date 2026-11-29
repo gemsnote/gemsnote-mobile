@@ -38,6 +38,17 @@ class LanguageRepository implements AuthRepository {
 }
 
 void main() {
+  test('incomplete model response is localized without exposing its code', () {
+    for (final code in ['aiInvalidProviderResponse', 'aiProviderUnavailable']) {
+      final zh = const AppStrings(Locale('zh'))
+          .errorMessage(ApiException(code));
+      final en = const AppStrings(Locale('en'))
+          .errorMessage(ApiException(code));
+      expect(zh, isNot(code));
+      expect(en, isNot(code));
+      expect(zh, isNot(en));
+    }
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

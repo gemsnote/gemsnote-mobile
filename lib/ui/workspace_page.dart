@@ -4,6 +4,7 @@ import 'shared_by_me_page.dart';
 import 'note_creation_dialog.dart';
 import 'notebook_conflict_dialog.dart';
 import '../l10n/app_strings.dart';
+import 'ai_assistant_page.dart';
 import '../l10n/language_controller.dart';
 import 'language_dialog.dart';
 
@@ -1249,6 +1250,22 @@ class _WorkspacePageState extends State<WorkspacePage>
       MaterialPageRoute<void>(
         builder: (readerContext) => NoteReaderPage(
           note: note,
+          externalImages: note.blockExternalMedia
+              ? widget.repository.externalImageAccess(widget.session, note)
+              : null,
+          onAI: note.isTrash
+              ? null
+              : () async =>
+                    await Navigator.of(readerContext).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => AiAssistantPage(
+                          repository: widget.repository,
+                          session: widget.session,
+                          note: note,
+                        ),
+                      ),
+                    ) ??
+                    false,
           loadCachedSharing: () async =>
               (await widget.repository.sharingNavigation(widget.session))
                   .recipientsFor(note.noteId),
@@ -1472,6 +1489,22 @@ class _WorkspacePageState extends State<WorkspacePage>
       MaterialPageRoute(
         builder: (_) => NoteEditorPage(
           note: note,
+          externalImages: note.blockExternalMedia
+              ? widget.repository.externalImageAccess(widget.session, note)
+              : null,
+          onAI: note.isTrash
+              ? null
+              : (source) async =>
+                    await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => AiAssistantPage(
+                          repository: widget.repository,
+                          session: widget.session,
+                          note: source,
+                        ),
+                      ),
+                    ) ??
+                    false,
           uploadImage: (image) async {
             await _stopFileCache();
             return widget.repository.uploadNoteImage(

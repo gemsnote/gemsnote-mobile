@@ -1,4 +1,400 @@
 {
+  "aiSelectPassage": {
+    "zh": "选择正文片段",
+    "en": "Select a source passage"
+  },
+  "aiSelectionHelp": {
+    "zh": "选择最多 8000 个字符的原始正文。未选中的内容不会发送。",
+    "en": "Select up to 8,000 characters of source text. Unselected content is not sent."
+  },
+  "aiSelectionRichText": {
+    "zh": "富文本以 HTML 源文本选择，仅用作参考。",
+    "en": "For rich text, select HTML source as read-only reference."
+  },
+  "aiSelectionSource": {
+    "zh": "选区原文",
+    "en": "Selection source"
+  },
+  "aiSelectionReplace": {
+    "zh": "仅替换选区（仍需确认）",
+    "en": "Replace selection only (approval required)"
+  },
+  "aiSelectionReference": {
+    "zh": "选区仅作参考",
+    "en": "Selection as read-only reference"
+  },
+  "aiSelectionCount": {
+    "zh": "已选择 {0} 个字符",
+    "en": "Selected {0} characters"
+  },
+  "aiSelectionUse": {
+    "zh": "使用此片段",
+    "en": "Use this passage"
+  },
+  "aiSelectionRemove": {
+    "zh": "移除选区",
+    "en": "Remove selection"
+  },
+  "aiTitle": {
+    "zh": "AI 助手",
+    "en": "AI assistant"
+  },
+  "aiScopeTransfers": {
+    "zh": "允许提出复制或移动提案（仍需逐次确认）",
+    "en": "Allow copy or move proposals (each still requires confirmation)"
+  },
+  "aiCopyPending": {
+    "zh": "待确认的复制",
+    "en": "Copy awaiting approval"
+  },
+  "aiMovePending": {
+    "zh": "待确认的移动",
+    "en": "Move awaiting approval"
+  },
+  "aiTransferSource": {
+    "zh": "来源：{0} · {1}",
+    "en": "Source: {0} · {1}"
+  },
+  "aiTransferTarget": {
+    "zh": "目标笔记本：{0}",
+    "en": "Target notebook: {0}"
+  },
+  "aiTransferFiles": {
+    "zh": "格式：{0} · 附件：{1} · {2} MiB",
+    "en": "Format: {0} · Attachments: {1} · {2} MiB"
+  },
+  "aiOnlyYou": {
+    "zh": "仅本人",
+    "en": "Only you"
+  },
+  "aiReaders": {
+    "zh": "本人，以及：{0}",
+    "en": "You, plus: {0}"
+  },
+  "aiReadersBefore": {
+    "zh": "操作前可读取来源笔记：{0}",
+    "en": "Can read the source before: {0}"
+  },
+  "aiReadersAfter": {
+    "zh": "操作后可读取结果笔记：{0}",
+    "en": "Can read the result after: {0}"
+  },
+  "aiCopyHelp": {
+    "zh": "创建独立副本，保留正文、格式、标签和星标。目标笔记本的共享适用于副本。",
+    "en": "Create an independent copy preserving content, format, tags and star. The target notebook’s sharing applies to the copy."
+  },
+  "aiMoveHelp": {
+    "zh": "移动后保留笔记的直接共享，目标笔记本的共享也会生效。",
+    "en": "Direct note sharing is kept after moving; the target notebook’s sharing also applies."
+  },
+  "aiUnfiled": {
+    "zh": "未归类",
+    "en": "Unfiled"
+  },
+  "aiAttachmentList": {
+    "zh": "附件清单",
+    "en": "Attachment list"
+  },
+  "aiConfirmCopy": {
+    "zh": "确认复制",
+    "en": "Confirm copy"
+  },
+  "aiConfirmMove": {
+    "zh": "确认移动",
+    "en": "Confirm move"
+  },
+  "aiSharingChanged": {
+    "zh": "共享关系已变化，请重新生成提案并确认哪些用户可以读取结果。",
+    "en": "Sharing has changed. Generate a new proposal and review who can read the result."
+  },
+  "aiTransferNoop": {
+    "zh": "无需移动：笔记已经在目标笔记本中。",
+    "en": "No move is needed: the note is already in the target notebook."
+  },
+  "aiAttachmentMissing": {
+    "zh": "来源附件已丢失，未创建副本。请恢复附件后重试。",
+    "en": "A source attachment is missing. No copy was created. Restore it and try again."
+  },
+  "aiAttachmentInvalid": {
+    "zh": "来源附件已变化或路径无效，未创建副本。",
+    "en": "A source attachment changed or its path is invalid. No copy was created."
+  },
+  "aiAttachmentCopyFailed": {
+    "zh": "附件复制失败，未创建笔记。请检查服务端存储后重试。",
+    "en": "The attachment could not be copied. No note was created. Check the server storage and try again."
+  },
+  "aiScopeCount": {
+    "zh": "其他笔记本授权（{0}/10）",
+    "en": "Other authorized notebooks ({0}/10)"
+  },
+  "aiScopeHelp": {
+    "zh": "仅参考所选本人笔记本和逐篇勾选的共享笔记，不包含子笔记本或未上传内容。共享笔记只读。更改范围将创建新会话。",
+    "en": "Use only selected owned notebooks and individually selected shared notes, excluding descendants and unuploaded changes. Shared notes are read-only. Changing scope starts a new conversation."
+  },
+  "aiScopeBodies": {
+    "zh": "允许发送所选笔记本和共享笔记的正文",
+    "en": "Allow sending content from selected notebooks and shared notes"
+  },
+  "aiSharedNotes": {
+    "zh": "共享给我的笔记（逐篇授权，只读）",
+    "en": "Notes shared with me (authorize individually, read-only)"
+  },
+  "aiMoreShared": {
+    "zh": "加载更多共享笔记",
+    "en": "Load more shared notes"
+  },
+  "aiSharedScopeStatus": {
+    "zh": "共享上下文：{0} 篇，仅只读参考",
+    "en": "Shared context: {0} notes, read-only reference"
+  },
+  "aiContextChanged": {
+    "zh": "参考笔记已变化，请清空当前会话或更改授权范围后重新开始。",
+    "en": "A referenced note has changed. Clear this conversation or change its scope to start a new one."
+  },
+  "aiScopeClear": {
+    "zh": "清空选择",
+    "en": "Clear selection"
+  },
+  "aiLoadMore": {
+    "zh": "加载更多",
+    "en": "Load more"
+  },
+  "aiToolRead": {
+    "zh": "正在读取授权笔记…",
+    "en": "Reading an authorized note…"
+  },
+  "aiToolSearch": {
+    "zh": "正在搜索授权笔记…",
+    "en": "Searching authorized notes…"
+  },
+  "aiToolNotebooks": {
+    "zh": "正在读取授权笔记本…",
+    "en": "Listing authorized notebooks…"
+  },
+  "aiToolProposal": {
+    "zh": "正在生成修改提案…",
+    "en": "Preparing an edit proposal…"
+  },
+  "aiScopeContentStatus": {
+    "zh": "额外授权：{0} 项，允许正文",
+    "en": "Additional scope: {0} selections, content allowed"
+  },
+  "aiScopeMetadataStatus": {
+    "zh": "额外授权：{0} 项，仅元数据",
+    "en": "Additional scope: {0} selections, metadata only"
+  },
+  "aiModels": {
+    "zh": "AI 模型配置",
+    "en": "AI model configurations"
+  },
+  "aiConfirm": {
+    "zh": "确认",
+    "en": "Confirm"
+  },
+  "aiKeyPrivacy": {
+    "zh": "密钥加密保存在服务端，不下发到设备。模型地址需由部署管理员允许。",
+    "en": "Keys are encrypted on the server and never sent to devices. Model endpoints must be allowed by the deployment administrator."
+  },
+  "aiTestCost": {
+    "zh": "测试会向模型供应商发送少量请求，可能产生费用。继续？",
+    "en": "Testing sends a small request to the model provider and may incur charges. Continue?"
+  },
+  "aiDeleteProfile": {
+    "zh": "删除此模型配置及密钥？",
+    "en": "Delete this model configuration and its key?"
+  },
+  "aiTestSuccess": {
+    "zh": "连接测试成功",
+    "en": "Connection test successful"
+  },
+  "aiConfigurationSaved": {
+    "zh": "模型配置已保存",
+    "en": "Model configuration saved"
+  },
+  "aiEdit": {
+    "zh": "编辑",
+    "en": "Edit"
+  },
+  "aiTest": {
+    "zh": "测试连接",
+    "en": "Test connection"
+  },
+  "aiDelete": {
+    "zh": "删除",
+    "en": "Delete"
+  },
+  "aiAddModel": {
+    "zh": "新增模型",
+    "en": "Add model"
+  },
+  "aiEditModel": {
+    "zh": "编辑模型",
+    "en": "Edit model"
+  },
+  "aiLabel": {
+    "zh": "标题 / 名称",
+    "en": "Title / name"
+  },
+  "aiModelId": {
+    "zh": "模型 ID",
+    "en": "Model ID"
+  },
+  "aiBaseUrl": {
+    "zh": "API 地址（包含版本路径）",
+    "en": "API base URL (including version path)"
+  },
+  "aiKey": {
+    "zh": "API 密钥",
+    "en": "API key"
+  },
+  "aiReplaceKey": {
+    "zh": "替换密钥（留空保留）",
+    "en": "Replacement key (leave blank to keep)"
+  },
+  "aiContextLimit": {
+    "zh": "上下文上限",
+    "en": "Context limit"
+  },
+  "aiDefault": {
+    "zh": "默认模型",
+    "en": "Default model"
+  },
+  "aiSave": {
+    "zh": "保存配置",
+    "en": "Save configuration"
+  },
+  "aiGenerating": {
+    "zh": "正在生成…",
+    "en": "Generating…"
+  },
+  "aiPending": {
+    "zh": "待确认的修改",
+    "en": "Changes awaiting approval"
+  },
+  "aiContent": {
+    "zh": "正文",
+    "en": "Content"
+  },
+  "aiTags": {
+    "zh": "标签",
+    "en": "Tags"
+  },
+  "aiAccept": {
+    "zh": "接受并保存",
+    "en": "Accept and save"
+  },
+  "aiReject": {
+    "zh": "拒绝",
+    "en": "Reject"
+  },
+  "aiSaved": {
+    "zh": "已保存至服务端",
+    "en": "Saved to server"
+  },
+  "aiSendTo": {
+    "zh": "发送至：",
+    "en": "Send to:"
+  },
+  "aiIncludeContent": {
+    "zh": "包含当前笔记正文",
+    "en": "Include current note content"
+  },
+  "aiMessage": {
+    "zh": "给 AI 的消息",
+    "en": "Message to AI"
+  },
+  "aiSend": {
+    "zh": "发送",
+    "en": "Send"
+  },
+  "aiStop": {
+    "zh": "停止",
+    "en": "Stop"
+  },
+  "aiClear": {
+    "zh": "清空会话",
+    "en": "Clear conversation"
+  },
+  "aiClearConfirm": {
+    "zh": "清空此会话？活动任务将被取消。",
+    "en": "Clear this conversation? Active tasks will be cancelled."
+  },
+  "aiUnavailable": {
+    "zh": "AI 不可用，请检查网络或联系管理员。",
+    "en": "AI is unavailable. Check your connection or contact the administrator."
+  },
+  "aiNoteChanged": {
+    "zh": "笔记已变化，请检查最新内容后重新生成提案。",
+    "en": "The note changed. Review its latest content and generate a new proposal."
+  },
+  "aiSyncRequired": {
+    "zh": "请等待同步成功完成后再使用 AI。",
+    "en": "Wait for synchronization to finish successfully before using AI."
+  },
+  "aiLocalRefreshPending": {
+    "zh": "AI 修改已保存至服务端，本地尚未更新，请再次同步。",
+    "en": "AI changes were saved on the server, but the local copy is not updated yet. Sync again."
+  },
+  "aiProfileConflict": {
+    "zh": "模型配置已变化，请重新加载。",
+    "en": "The model configuration changed. Reload it."
+  },
+  "aiInvalidProfile": {
+    "zh": "请检查模型配置及支持的参数。",
+    "en": "Check the model configuration and supported options."
+  },
+  "aiEndpointNotAllowed": {
+    "zh": "部署管理员尚未允许此模型地址。",
+    "en": "This model endpoint is not allowed by the deployment administrator."
+  },
+  "aiTaskConflict": {
+    "zh": "任务状态已变化或已有待确认提案，请刷新后重试。",
+    "en": "This task changed or another proposal is pending. Refresh and retry."
+  },
+  "aiTaskLimit": {
+    "zh": "已达到 AI 任务或用量限制。",
+    "en": "The AI task or usage limit was reached."
+  },
+  "aiTestRateLimited": {
+    "zh": "请等待 30 秒后再测试连接。",
+    "en": "Wait 30 seconds before testing another connection."
+  },
+  "aiProviderUnavailable": {
+    "zh": "模型供应商不可用，请稍后重试。",
+    "en": "The model provider is unavailable. Try again later."
+  },
+  "aiProviderCredentialsRejected": {
+    "zh": "模型供应商拒绝了 API 密钥。",
+    "en": "The model provider rejected the API key."
+  },
+  "aiProviderRateLimited": {
+    "zh": "模型供应商请求受限，请稍后重试。",
+    "en": "The model provider is rate limiting requests. Try again later."
+  },
+  "aiCredentialsUnavailable": {
+    "zh": "模型密钥不可用，请联系管理员。",
+    "en": "The model key is unavailable. Contact the administrator."
+  },
+  "aiOperationFailed": {
+    "zh": "AI 操作失败，请重试或联系管理员。",
+    "en": "The AI operation failed. Retry or contact the administrator."
+  },
+  "aiProposalExpired": {
+    "zh": "提案已过期，请重新生成。",
+    "en": "The proposal expired. Generate a new one."
+  },
+  "aiEventsUnavailable": {
+    "zh": "AI 连接中断，正在恢复任务状态。",
+    "en": "The AI connection was interrupted. Restoring task status."
+  },
+  "aiTaskNotFound": {
+    "zh": "AI 任务或来源笔记已无法访问。",
+    "en": "The AI task or source note is no longer accessible."
+  },
+  "aiTaskInterrupted": {
+    "zh": "AI 任务中断，请重新发起。",
+    "en": "The AI task was interrupted. Start a new task."
+  },
   "startupLoading": {
     "zh": "正在启动…",
     "en": "Starting…"
@@ -11,17 +407,50 @@
     "zh": "无法读取本地登录状态，请重试。",
     "en": "Could not read the saved session. Please retry."
   },
-  "deleteNotebookNotes": {"zh":"同时删除笔记本里的所有笔记（移入回收站）","en":"Also delete all notes in this notebook (move to Trash)"},
-  "archiveImportInfo": {"zh":"导入 {0} 篇笔记和 {1} 个子笔记本","en":"Import {0} notes and {1} sub-notebooks"},
-  "hugoInvalid": {"zh":"Hugo 元数据格式无效","en":"Invalid Hugo front matter."},
-  "hugoDate": {"zh":"Hugo 日期无效","en":"Invalid Hugo date."},
-  "hugoMissingDate": {"zh":"Hugo 元数据缺少创建或修改时间","en":"Hugo front matter must contain a creation or modification date."},
-  "hugoTitle": {"zh":"Hugo 标题必须是文本","en":"The Hugo title must be text."},
-  "hugoTags": {"zh":"Hugo 标签格式无效","en":"Invalid Hugo tags."},
-  "zipPaths": {"zh":"ZIP 中包含不安全或重复的文件路径","en":"The ZIP contains unsafe or duplicate paths."},
-  "zipLimit": {"zh":"ZIP 文件数量超出导入限制","en":"The ZIP contains too many files."},
-  "zipSize": {"zh":"文档内容大小超出导入限制","en":"Document content exceeds the import size limit."},
-  "zipEmpty": {"zh":"ZIP 中没有可导入的文档或目录过多","en":"The ZIP has no supported documents or too many folders."},
+  "deleteNotebookNotes": {
+    "zh": "同时删除笔记本里的所有笔记（移入回收站）",
+    "en": "Also delete all notes in this notebook (move to Trash)"
+  },
+  "archiveImportInfo": {
+    "zh": "导入 {0} 篇笔记和 {1} 个子笔记本",
+    "en": "Import {0} notes and {1} sub-notebooks"
+  },
+  "hugoInvalid": {
+    "zh": "Hugo 元数据格式无效",
+    "en": "Invalid Hugo front matter."
+  },
+  "hugoDate": {
+    "zh": "Hugo 日期无效",
+    "en": "Invalid Hugo date."
+  },
+  "hugoMissingDate": {
+    "zh": "Hugo 元数据缺少创建或修改时间",
+    "en": "Hugo front matter must contain a creation or modification date."
+  },
+  "hugoTitle": {
+    "zh": "Hugo 标题必须是文本",
+    "en": "The Hugo title must be text."
+  },
+  "hugoTags": {
+    "zh": "Hugo 标签格式无效",
+    "en": "Invalid Hugo tags."
+  },
+  "zipPaths": {
+    "zh": "ZIP 中包含不安全或重复的文件路径",
+    "en": "The ZIP contains unsafe or duplicate paths."
+  },
+  "zipLimit": {
+    "zh": "ZIP 文件数量超出导入限制",
+    "en": "The ZIP contains too many files."
+  },
+  "zipSize": {
+    "zh": "文档内容大小超出导入限制",
+    "en": "Document content exceeds the import size limit."
+  },
+  "zipEmpty": {
+    "zh": "ZIP 中没有可导入的文档或目录过多",
+    "en": "The ZIP has no supported documents or too many folders."
+  },
   "m0001": {
     "zh": "未知",
     "en": "Unknown"
@@ -3298,17 +3727,50 @@
     "zh": "无法读取应用锁设置，请重试解锁",
     "en": "Could not read app lock settings. Retry unlocking."
   },
-  "recoverImage": {"zh": "查询并恢复上传结果", "en": "Recover upload receipt"},
-  "cleanupImage": {"zh": "清理未引用的服务端图片", "en": "Clean up unused server image"},
-  "cleanupImageConfirm": {"zh": "仅清理尚未保存到服务端笔记的图片，并保留本地原件。正文或历史版本已引用的图片不会删除。", "en": "Remove only an unreferenced upload and keep the local original. Images used by saved notes or history will be retained."},
-  "imageCleaned": {"zh": "服务端图片已清理，本地原件保留", "en": "Server image removed; local original retained"},
-  "imageCleaning": {"zh": "图片清理结果待确认，本地原件保留", "en": "Image cleanup pending confirmation; local original retained"},
-  "imageAlreadyReferenced": {"zh": "图片已被笔记或历史版本引用，不能清理", "en": "The image is used by a note or history and cannot be removed."},
-  "imageUploadMissing": {"zh": "未找到该图片的上传回执，请核实后重试", "en": "Upload receipt not found. Check the upload before retrying."},
-  "imageUploadCleaned": {"zh": "此上传已经清理，请用本地原件新建上传任务", "en": "This upload was cleaned up. Create a new upload task from the local original."},
-  "creationKeyDeleted": {"zh": "该笔记本已在服务端删除，请核实本地创建任务", "en": "This notebook was deleted on the server. Review the local creation task."},
-  "creationKeyUnavailable": {"zh": "笔记本创建键不可用，请核实本地创建任务", "en": "Notebook creation key unavailable. Review the local creation task."},
-  "importTarget": {"zh": "导入到：{0}", "en": "Import into: {0}"},
+  "recoverImage": {
+    "zh": "查询并恢复上传结果",
+    "en": "Recover upload receipt"
+  },
+  "cleanupImage": {
+    "zh": "清理未引用的服务端图片",
+    "en": "Clean up unused server image"
+  },
+  "cleanupImageConfirm": {
+    "zh": "仅清理尚未保存到服务端笔记的图片，并保留本地原件。正文或历史版本已引用的图片不会删除。",
+    "en": "Remove only an unreferenced upload and keep the local original. Images used by saved notes or history will be retained."
+  },
+  "imageCleaned": {
+    "zh": "服务端图片已清理，本地原件保留",
+    "en": "Server image removed; local original retained"
+  },
+  "imageCleaning": {
+    "zh": "图片清理结果待确认，本地原件保留",
+    "en": "Image cleanup pending confirmation; local original retained"
+  },
+  "imageAlreadyReferenced": {
+    "zh": "图片已被笔记或历史版本引用，不能清理",
+    "en": "The image is used by a note or history and cannot be removed."
+  },
+  "imageUploadMissing": {
+    "zh": "未找到该图片的上传回执，请核实后重试",
+    "en": "Upload receipt not found. Check the upload before retrying."
+  },
+  "imageUploadCleaned": {
+    "zh": "此上传已经清理，请用本地原件新建上传任务",
+    "en": "This upload was cleaned up. Create a new upload task from the local original."
+  },
+  "creationKeyDeleted": {
+    "zh": "该笔记本已在服务端删除，请核实本地创建任务",
+    "en": "This notebook was deleted on the server. Review the local creation task."
+  },
+  "creationKeyUnavailable": {
+    "zh": "笔记本创建键不可用，请核实本地创建任务",
+    "en": "Notebook creation key unavailable. Review the local creation task."
+  },
+  "importTarget": {
+    "zh": "导入到：{0}",
+    "en": "Import into: {0}"
+  },
   "appLockSaveFailed": {
     "zh": "无法保存应用锁设置",
     "en": "Could not save the app lock setting."
@@ -3533,8 +3995,14 @@
     "zh": "无法读取共享状态，请稍后重试",
     "en": "Could not load sharing status. Try again later."
   },
-  "shareRecipientIdentity":{"zh":"用户名或邮箱","en":"Username or email"},
-  "shareRecipientRequired":{"zh":"请输入用户名或邮箱","en":"Enter a username or email"},
+  "shareRecipientIdentity": {
+    "zh": "用户名或邮箱",
+    "en": "Username or email"
+  },
+  "shareRecipientRequired": {
+    "zh": "请输入用户名或邮箱",
+    "en": "Enter a username or email"
+  },
   "mermaidDiagram": {
     "zh": "Mermaid 图表",
     "en": "Mermaid diagram"
@@ -3750,5 +4218,157 @@
   "loginSyncFailed": {
     "zh": "账号验证成功，但登录后的同步未完成：{0}",
     "en": "Your account was verified, but the initial sync did not complete: {0}"
+  },
+  "externalImageTitle": {
+    "zh": "加载外部图片？",
+    "en": "Load external image?"
+  },
+  "externalImageWarning": {
+    "zh": "将直接访问 {0}。图片地址可能包含笔记内容，外站也会获知您的网络信息。仅为本次预览加载，不使用账号凭据，也不跟随重定向。",
+    "en": "This contacts {0} directly. The URL may contain note content, and the site will learn your network information. Load only for this preview, without account credentials or redirects."
+  },
+  "externalImageLoad": {
+    "zh": "加载这张外部图片",
+    "en": "Load this external image"
+  },
+  "externalImageLoading": {
+    "zh": "正在加载图片…",
+    "en": "Loading image…"
+  },
+  "externalImageBlocked": {
+    "zh": "外部图片已阻止自动加载",
+    "en": "Automatic external image loading blocked"
+  },
+  "externalImageFailed": {
+    "zh": "图片未加载。请检查网络、图片格式或大小（最多 8 MiB、4096 × 4096）。",
+    "en": "Image not loaded. Check your connection, image format or size (up to 8 MiB and 4096 × 4096)."
+  },
+  "aiRetryConnection": {
+    "zh": "重试连接",
+    "en": "Retry connection"
+  },
+  "aiProtocol": {
+    "zh": "API 协议",
+    "en": "API protocol"
+  },
+  "aiReasoning": {
+    "zh": "思考模式",
+    "en": "Reasoning mode"
+  },
+  "aiReasoningOff": {
+    "zh": "关闭",
+    "en": "Off"
+  },
+  "aiReasoningDefault": {
+    "zh": "模型默认",
+    "en": "Model default"
+  },
+  "aiReasoningLow": {
+    "zh": "低",
+    "en": "Low"
+  },
+  "aiReasoningMedium": {
+    "zh": "中",
+    "en": "Medium"
+  },
+  "aiReasoningHigh": {
+    "zh": "高",
+    "en": "High"
+  },
+  "aiReasoningExtraHigh": {
+    "zh": "极高",
+    "en": "Extra high"
+  },
+  "aiModelCandidates": {
+    "zh": "选择文档已核对的模型",
+    "en": "Choose a documented model"
+  },
+  "aiModelCandidatesHelp": {
+    "zh": "候选模型不代表当前密钥可用。未列出的模型只提供协议默认模式；模型默认可能仍会推理。",
+    "en": "Candidates do not imply access with your key. Unlisted models use protocol defaults; model defaults may still reason."
+  },
+  "aiReasoningMaximum": {
+    "zh": "最高",
+    "en": "Maximum"
+  },
+  "aiRichReplaceText": {
+    "zh": "替换文本",
+    "en": "Replace text"
+  },
+  "aiRichAppendBlock": {
+    "zh": "追加区块",
+    "en": "Append block"
+  },
+  "aiRichStructureHelp": {
+    "zh": "仅修改确认的文本和追加区块，保留其余 HTML 结构与资源。",
+    "en": "Only the reviewed text and appended blocks change; other HTML structure and resources are preserved."
+  },
+  "aiRichParagraph": {
+    "zh": "段落",
+    "en": "Paragraph"
+  },
+  "aiRichHeading": {
+    "zh": "标题区块",
+    "en": "Heading"
+  },
+  "aiRichQuote": {
+    "zh": "引用",
+    "en": "Quote"
+  },
+  "aiRichCode": {
+    "zh": "代码",
+    "en": "Code"
+  },
+  "aiRichBulletList": {
+    "zh": "无序列表",
+    "en": "Bullet list"
+  },
+  "aiRichNumberedList": {
+    "zh": "有序列表",
+    "en": "Numbered list"
+  },
+  "aiHandoffContentRequired": {
+    "zh": "此摘要包含笔记正文，请保持当前正文授权，或开始空白会话。",
+    "en": "This summary includes note content. Keep current-note content enabled or start a clean conversation."
+  },
+  "aiHandoffTitle": {
+    "zh": "确认摘要接续",
+    "en": "Confirm summary handoff"
+  },
+  "aiHandoffHelp": {
+    "zh": "参考原会话，编辑要交给新模型的摘要。确认只创建会话，不自动调用模型；授权范围和引用版本保持不变。",
+    "en": "Review the original conversation and write the summary for the new model. Confirmation creates a conversation without calling a model. Scope and source versions stay pinned."
+  },
+  "aiHandoffReview": {
+    "zh": "参考原会话",
+    "en": "Review original conversation"
+  },
+  "aiHandoffSummary": {
+    "zh": "接续摘要",
+    "en": "Handoff summary"
+  },
+  "aiHandoffMe": {
+    "zh": "我",
+    "en": "Me"
+  },
+  "aiHandoffBodyHelp": {
+    "zh": "摘要来源包含当前笔记正文，接续后需保留此正文授权。",
+    "en": "The source includes current-note content. Keep that content authorized when continuing."
+  },
+  "aiHandoffConfirm": {
+    "zh": "确认并创建会话",
+    "en": "Confirm and create conversation"
+  },
+  "aiHandoffContinue": {
+    "zh": "用摘要接续",
+    "en": "Continue with summary"
+  },
+  "aiHandoffCleanHelp": {
+    "zh": "发送会开始空白会话，也可以确认摘要后接续。",
+    "en": "Sending starts a clean conversation. You can continue with a reviewed summary instead."
+  },
+  "aiHandoffCarried": {
+    "zh": "已接续确认的摘要",
+    "en": "Confirmed summary carried over"
   }
 }

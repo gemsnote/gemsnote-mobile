@@ -12,6 +12,8 @@ import 'note_link_dialog.dart';
 import 'spanning_table.dart';
 import 'rich_text_style.dart';
 import '../services/note_link_opener.dart';
+import '../services/external_note_image.dart';
+import 'external_note_image.dart';
 
 /// Native HTML preview; optional media callbacks enforce account-scoped access.
 /// Unknown wrappers retain their text; active/embedded content is omitted.
@@ -22,11 +24,13 @@ class SafeHtmlNoteBody extends StatelessWidget {
     this.downloadImage,
     this.canDownloadImage,
     this.linkOpener,
+    this.externalImages,
     super.key,
   });
 
   final String content;
   final NoteLinkOpener? linkOpener;
+  final ExternalImageAccess? externalImages;
   final CachedImageLoader? loadCachedImage;
   final Future<Uint8List> Function(Uri)? downloadImage;
   final bool Function(Uri)? canDownloadImage;
@@ -512,7 +516,9 @@ class SafeHtmlNoteBody extends StatelessWidget {
           strings,
           nodes,
           inheritedStyle: baseStyle,
-          images: loadCachedImage == null ? null : images,
+          images: loadCachedImage == null && externalImages == null
+              ? null
+              : images,
           tables: tables,
           imageWidth: constraints.maxWidth,
         );
@@ -567,6 +573,18 @@ class SafeHtmlNoteBody extends StatelessWidget {
     final uri = Uri.tryParse(element.attributes['src'] ?? '');
     if (uri == null || uri.toString().isEmpty) {
       return Text(strings.text('invalidImageAddress'));
+    }
+    final access = externalImages;
+    if (access != null && access.target(uri) != null) {
+      return ExternalNoteImage(
+        key: ValueKey((access.identity, content, uri)),
+        access: access,
+        uri: uri,
+        alt: element.attributes['alt'],
+      );
+    }
+    if (loadCachedImage == null) {
+      return Text(strings.text('m0096', [element.attributes['alt'] ?? '']));
     }
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),

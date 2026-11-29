@@ -14,6 +14,7 @@ import 'visual_html_editor.dart';
 import 'editor_link_dialog.dart';
 import '../services/note_image_picker.dart';
 import 'note_image_upload_dialog.dart';
+import '../services/external_note_image.dart';
 
 enum _VisualImageMode { offline, upload }
 
@@ -21,7 +22,9 @@ class NoteEditorPage extends StatefulWidget {
   const NoteEditorPage({
     required this.note,
     required this.saveText,
+    this.onAI,
     this.loadCachedImage,
+    this.externalImages,
     this.uploadImage,
     this.stageImage,
     this.stageVisualImage,
@@ -30,6 +33,7 @@ class NoteEditorPage extends StatefulWidget {
   });
 
   final Note note;
+  final Future<bool> Function(Note)? onAI;
   final Future<NoteImageUpload?> Function()? pickImage;
   final Future<void> Function(NoteImageUpload image)? stageImage;
   final Future<String> Function(NoteImageUpload image)? stageVisualImage;
@@ -37,6 +41,7 @@ class NoteEditorPage extends StatefulWidget {
   final Future<void> Function(String title, String content) saveText;
   // Preview is cache-only: editing arbitrary image URLs must never fetch them.
   final CachedImageLoader? loadCachedImage;
+  final ExternalImageAccess? externalImages;
 
   @override
   State<NoteEditorPage> createState() => _NoteEditorPageState();
@@ -180,6 +185,31 @@ class _NoteEditorPageState extends State<NoteEditorPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) Navigator.of(context).pop();
     });
+  }
+
+  Future<void> _openAI() async {
+    if (_busy || widget.onAI == null) return;
+    setState(() => _closing = true);
+    try {
+      if (!await _flush() || !mounted) return;
+      final changed = await widget.onAI!(
+        widget.note.copyWith(title: _title.text, content: _content.text),
+      );
+      if (changed && mounted) {
+        setState(() => _allowPop = true);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            Navigator.pop(context);
+          }
+        });
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        _saveError.value = AppStrings.snapshot(context).errorMessage(e);
+      }
+    } finally {
+      if (mounted) setState(() => _closing = false);
+    }
   }
 
   void _togglePreview() {
@@ -356,6 +386,13 @@ class _NoteEditorPageState extends State<NoteEditorPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    floatingActionButton: widget.onAI == null
+        ? null
+        : FloatingActionButton(
+            onPressed: _busy ? null : _openAI,
+            tooltip: tr(context, 'aiTitle'),
+            child: const Icon(Icons.auto_awesome),
+          ),
     appBar: AppBar(
       title: Text(
         widget.note.isMarkdown ? tr(context, 'm0177') : tr(context, 'm0178'),
@@ -598,12 +635,20 @@ class _NoteEditorPageState extends State<NoteEditorPage>
                   if (_preview)
                     widget.note.isMarkdown
                         ? MarkdownNoteBody(
+                            key: ValueKey(_content.text),
                             content: _content.text,
                             loadCachedImage: widget.loadCachedImage,
+                            externalImages: widget.note.blockExternalMedia
+                                ? widget.externalImages
+                                : null,
                           )
                         : SafeHtmlNoteBody(
+                            key: ValueKey(_content.text),
                             content: _content.text,
                             loadCachedImage: widget.loadCachedImage,
+                            externalImages: widget.note.blockExternalMedia
+                                ? widget.externalImages
+                                : null,
                           )
                   else
                     const SizedBox.shrink(),

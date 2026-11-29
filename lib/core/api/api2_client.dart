@@ -54,6 +54,141 @@ class Api2Client {
   final Duration requestTimeout;
   final Duration noteContentTimeout;
 
+  /// AI requests share the existing transport, but never its mutable account:
+  /// callers supply the captured server/token and cancel on session changes.
+  Future<Map<String, Object?>> aiRequest({
+    required Uri server,
+    required String token,
+    required String path,
+    String method = 'GET',
+    Map<String, String> query = const {},
+    Map<String, Object?>? body,
+  }) {
+    _validateAiPath(method, path);
+    if (query.keys.any((key) => key != 'noteId' && key != 'cursor')) {
+      throw const ApiException('aiInvalidTask');
+    }
+    return _requestJson(
+      server: server,
+      path: path,
+      method: method,
+      token: token,
+      query: query,
+      body: body,
+    );
+  }
+
+  static void _validateAiPath(String method, String path) {
+    if ((path == '/api2/ai/capabilities' ||
+            path == '/api2/ai/notebooks' ||
+            path == '/api2/ai/shared-notes' ||
+            path == '/api2/ai/current-note') &&
+        method == 'GET') {
+      return;
+    }
+    if ((path == '/api2/ai/profiles' || path == '/api2/ai/sessions') &&
+        (method == 'GET' || method == 'POST')) {
+      return;
+    }
+    final match = RegExp(
+      r'^/api2/ai/(profiles|sessions|runs)/([a-fA-F0-9]{24})(?:/(test|runs|handoff|cancel|reject|approve|events))?$',
+    ).firstMatch(path);
+    if (match == null) throw const ApiException('aiInvalidTask');
+    final operation = '${match[1]}/${match[3] ?? ''}';
+    final allowed = switch (operation) {
+      'profiles/' => method == 'PATCH' || method == 'DELETE',
+      'profiles/test' => method == 'POST',
+      'sessions/' => method == 'DELETE',
+      'sessions/handoff' => method == 'GET',
+      'sessions/runs' => method == 'GET' || method == 'POST',
+      'runs/' || 'runs/events' => method == 'GET',
+      'runs/cancel' || 'runs/reject' || 'runs/approve' => method == 'POST',
+      _ => false,
+    };
+    if (!allowed) throw const ApiException('aiInvalidTask');
+  }
+
+  Stream<({String id, String type, Object? data})> aiEvents({
+    required Uri server,
+    required String token,
+    required String runId,
+    required Cancellation cancellation,
+    String cursor = '0-0',
+  }) async* {
+    final path = '/api2/ai/runs/$runId/events';
+    _validateAiPath('GET', path);
+    if (!RegExp(r'^\d+-\d+$').hasMatch(cursor)) {
+      throw const ApiException('aiInvalidTask');
+    }
+    final abort = Completer<void>();
+    try {
+      cancellation.check();
+      final request = _newRequest(
+        'GET',
+        _uri(server, path, query: {'cursor': cursor}),
+        abort: Future.any([abort.future, cancellation.whenCancelled]),
+      )..followRedirects = false;
+      request.headers['Authorization'] = 'Bearer $token';
+      request.headers['Accept'] = 'text/event-stream';
+      final response = await cancellation
+          .bind(_send(request))
+          .timeout(requestTimeout);
+      if (response.statusCode != 200) {
+        _decodeResponse(await cancellation.bind(_readResponse(response)));
+        throw const ApiException('aiEventsUnavailable');
+      }
+      var id = '', type = 'message', size = 0;
+      final data = <String>[];
+      final bytes = response.stream.map((chunk) {
+        cancellation.check();
+        size += chunk.length;
+        if (size > 4 * 1024 * 1024) {
+          throw const ApiException('aiEventsUnavailable');
+        }
+        return chunk;
+      });
+      await for (final line
+          in bytes
+              .timeout(const Duration(seconds: 25))
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        cancellation.check();
+        if (line.isEmpty) {
+          if (data.isNotEmpty) {
+            Object? payload;
+            try {
+              payload = jsonDecode(data.join('\n'));
+            } on FormatException {
+              throw const ApiException('aiEventsUnavailable');
+            }
+            yield (id: id, type: type, data: payload);
+          }
+          id = '';
+          type = 'message';
+          data.clear();
+        } else if (line.startsWith('id:')) {
+          id = line.substring(3).trim();
+        } else if (line.startsWith('event:')) {
+          type = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          data.add(line.substring(5).trimLeft());
+        }
+      }
+    } on TimeoutException {
+      cancellation.check();
+      throw const ApiException('requestTimedOut');
+    } on SyncCancelled {
+      rethrow;
+    } on ApiException {
+      rethrow;
+    } on Exception {
+      cancellation.check();
+      throw const ApiException('networkUnavailable');
+    } finally {
+      if (!abort.isCompleted) abort.complete();
+    }
+  }
+
   http.AbortableRequest _newRequest(
     String method,
     Uri uri, {
@@ -1701,7 +1836,7 @@ class Api2Client {
       if (token != null && token.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $token';
       }
-      if (method == 'POST') {
+      if (method == 'POST' || method == 'PATCH' || method == 'DELETE') {
         request.headers['Content-Type'] = 'application/json';
         request.body = jsonEncode(body);
       }
@@ -1774,6 +1909,7 @@ class Api2Client {
       'Title': note.title,
       'Content': note.content,
       'IsMarkdown': '${note.isMarkdown}',
+      'BlockExternalMedia': '${note.blockExternalMedia}',
       'IsTrash': '${note.isTrash}',
       'IsBlog': 'false',
       'IsStar': '${note.isStarred}',

@@ -10,6 +10,8 @@ import 'markdown_math.dart';
 import 'markdown_mermaid.dart';
 import 'markdown_anchor_preview.dart';
 import '../services/note_link_opener.dart';
+import '../services/external_note_image.dart';
+import 'external_note_image.dart';
 
 Future<void> copyNoteText(BuildContext context, String text) async {
   try {
@@ -33,11 +35,13 @@ class MarkdownNoteBody extends StatelessWidget {
     this.downloadImage,
     this.canDownloadImage,
     this.linkOpener,
+    this.externalImages,
     super.key,
   });
 
   final String content;
   final NoteLinkOpener? linkOpener;
+  final ExternalImageAccess? externalImages;
   final CachedImageLoader? loadCachedImage;
   final Future<Uint8List> Function(Uri)? downloadImage;
   final bool Function(Uri)? canDownloadImage;
@@ -64,23 +68,34 @@ class MarkdownNoteBody extends StatelessWidget {
     ),
   );
 
-  Widget _image(BuildContext context, Uri uri, String? title, String? alt) =>
-      loadCachedImage != null
-      ? CachedMarkdownImage(
-          uri: uri,
-          alt: alt,
-          load: loadCachedImage!,
-          download: downloadImage != null && canDownloadImage?.call(uri) == true
-              ? () => downloadImage!(uri)
-              : null,
-        )
-      : Container(
-          padding: const EdgeInsets.all(12),
-          color: const Color(0xffebe8dc),
-          child: Text(
-            tr(context, 'm0163', [alt == null || alt.isEmpty ? '' : '：$alt']),
-          ),
-        );
+  Widget _image(BuildContext context, Uri uri, String? title, String? alt) {
+    final access = externalImages;
+    if (access != null && access.target(uri) != null) {
+      return ExternalNoteImage(
+        key: ValueKey((access.identity, content, uri)),
+        access: access,
+        uri: uri,
+        alt: alt,
+      );
+    }
+    return loadCachedImage != null
+        ? CachedMarkdownImage(
+            uri: uri,
+            alt: alt,
+            load: loadCachedImage!,
+            download:
+                downloadImage != null && canDownloadImage?.call(uri) == true
+                ? () => downloadImage!(uri)
+                : null,
+          )
+        : Container(
+            padding: const EdgeInsets.all(12),
+            color: const Color(0xffebe8dc),
+            child: Text(
+              tr(context, 'm0163', [alt == null || alt.isEmpty ? '' : '：$alt']),
+            ),
+          );
+  }
 
   void _openLink(BuildContext context, String? href, {bool preview = false}) {
     if (href == null || href.isEmpty) return;

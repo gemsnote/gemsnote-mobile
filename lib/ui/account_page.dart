@@ -1,4 +1,5 @@
 import '../l10n/app_strings.dart';
+import 'ai_profiles_page.dart';
 
 import 'dart:typed_data';
 
@@ -326,6 +327,21 @@ class _AccountPageState extends State<AccountPage> {
                       : () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => UserGroupsPage(
+                              repository: widget.repository,
+                              session: widget.session,
+                            ),
+                          ),
+                        ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.auto_awesome),
+                  title: Text(tr(context, 'aiModels')),
+                  onTap: _busy
+                      ? null
+                      : () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => AiProfilesPage(
                               repository: widget.repository,
                               session: widget.session,
                             ),

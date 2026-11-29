@@ -9,11 +9,13 @@ import '../domain/models/note.dart';
 import 'markdown_note_body.dart';
 import 'safe_html_note_body.dart';
 import 'cached_markdown_image.dart';
+import '../services/external_note_image.dart';
 
 class NoteReaderPage extends StatefulWidget {
   const NoteReaderPage({
     required this.note,
     this.onEdit,
+    this.onAI,
     this.onSharedOrganize,
     this.loadSharing,
     this.loadCachedSharing,
@@ -33,12 +35,14 @@ class NoteReaderPage extends StatefulWidget {
     this.loadCachedImage,
     this.downloadImage,
     this.canDownloadImage,
+    this.externalImages,
     this.readOnly = false,
     this.safeHtmlPreview = true,
     super.key,
   });
 
   final Note note;
+  final Future<bool> Function()? onAI;
   final Future<void> Function()? onSharedOrganize;
   final Future<List<String>> Function()? loadSharing;
   final Future<List<String>> Function()? loadCachedSharing;
@@ -59,6 +63,7 @@ class NoteReaderPage extends StatefulWidget {
   final CachedImageLoader? loadCachedImage;
   final Future<Uint8List> Function(Uri)? downloadImage;
   final bool Function(Uri)? canDownloadImage;
+  final ExternalImageAccess? externalImages;
   final bool readOnly;
   final bool safeHtmlPreview;
 
@@ -143,7 +148,9 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
   void initState() {
     super.initState();
     _loadSharing();
-    if (!widget.note.isMarkdown && !widget.safeHtmlPreview) {
+    if (!widget.note.isMarkdown &&
+        !widget.safeHtmlPreview &&
+        !widget.note.blockExternalMedia) {
       _webView = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.disabled)
         ..setBackgroundColor(const Color(0xfff6f4eb))
@@ -155,6 +162,26 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
   Widget build(BuildContext context) {
     final note = widget.note;
     return Scaffold(
+      floatingActionButton: widget.onAI == null || widget.readOnly
+          ? null
+          : FloatingActionButton(
+              onPressed: () async {
+                try {
+                  final changed = await widget.onAI!();
+                  if (changed && context.mounted) Navigator.pop(context);
+                } on Object catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(AppStrings.of(context).errorMessage(e)),
+                      ),
+                    );
+                  }
+                }
+              },
+              tooltip: tr(context, 'aiTitle'),
+              child: const Icon(Icons.auto_awesome),
+            ),
       appBar: AppBar(
         title: Text(note.title.isEmpty ? tr(context, 'm0275') : note.title),
         actions: [
@@ -385,8 +412,11 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
                           loadCachedImage: widget.loadCachedImage,
                           downloadImage: widget.downloadImage,
                           canDownloadImage: widget.canDownloadImage,
+                          externalImages: note.blockExternalMedia
+                              ? widget.externalImages
+                              : null,
                         )
-                : widget.safeHtmlPreview
+                : widget.safeHtmlPreview || note.blockExternalMedia
                 ? _showSource
                       ? SingleChildScrollView(
                           padding: const EdgeInsets.all(20),
@@ -398,6 +428,9 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
                           loadCachedImage: widget.loadCachedImage,
                           downloadImage: widget.downloadImage,
                           canDownloadImage: widget.canDownloadImage,
+                          externalImages: note.blockExternalMedia
+                              ? widget.externalImages
+                              : null,
                         )
                 : WebViewWidget(controller: _webView!),
           ),

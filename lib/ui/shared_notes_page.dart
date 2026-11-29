@@ -179,6 +179,12 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
             onSharedOrganize: () =>
                 _moveOrCopy(note, readerContext: readerContext),
             note: content,
+            externalImages: _cachedOnly || !content.blockExternalMedia
+                ? null
+                : widget.repository.externalImageAccess(
+                    widget.session,
+                    content,
+                  ),
             readOnly: true,
             safeHtmlPreview: true,
             loadCachedImage: (uri) async {

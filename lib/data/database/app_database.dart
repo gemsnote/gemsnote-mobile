@@ -40,7 +40,7 @@ import '../../domain/models/shared_note.dart';
 class AppDatabase {
   AppDatabase._(this.raw);
 
-  static const schemaVersion = 23;
+  static const schemaVersion = 24;
   final Database raw;
 
   static Future<AppDatabase> open({String? databasePath}) async {
@@ -60,6 +60,14 @@ class AppDatabase {
         }
       },
       onUpgrade: (db, oldVersion, _) async {
+        if (oldVersion < 24) {
+          final columns = await db.rawQuery('PRAGMA table_info(notes)');
+          if (!columns.any((row) => row['name'] == 'block_external_media')) {
+            await db.execute(
+              'ALTER TABLE notes ADD COLUMN block_external_media INTEGER NOT NULL DEFAULT 0',
+            );
+          }
+        }
         if (oldVersion < 22) {
           final accountColumns = await db.rawQuery(
             'PRAGMA table_info(accounts)',
@@ -888,6 +896,7 @@ class AppDatabase {
           'tags_json': jsonEncode(note.tags),
           'usn': note.usn,
           'is_markdown': note.isMarkdown ? 1 : 0,
+          'block_external_media': note.blockExternalMedia ? 1 : 0,
           'is_starred': note.isStarred ? 1 : 0,
           'is_trash': note.isTrash ? 1 : 0,
           'created_time': note.createdTime,
@@ -1055,6 +1064,16 @@ class AppDatabase {
     isDeleted: false,
     isDirty: row['is_dirty'] == 1,
   );
+
+  Future<Notebook?> cachedNotebook(String accountId, String id) async {
+    final rows = await raw.query(
+      'notebooks',
+      where: 'account_id = ? AND server_id = ?',
+      whereArgs: [accountId, id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _notebookFromRow(rows.first);
+  }
 
   Future<List<Notebook>> dirtyNotebooks(String accountId) async =>
       (await raw.query(
@@ -1936,6 +1955,7 @@ class AppDatabase {
             'content': note.content,
             'tags_json': jsonEncode(note.tags),
             'is_markdown': note.isMarkdown ? 1 : 0,
+            if (note.blockExternalMedia) 'block_external_media': 1,
             'is_starred': note.isStarred ? 1 : 0,
             'is_trash': note.isTrash ? 1 : 0,
             'updated_time': note.updatedTime,
@@ -2478,50 +2498,63 @@ class AppDatabase {
     });
   }
 
+  static const _noteColumns = [
+    'account_id',
+    'server_id',
+    'notebook_server_id',
+    'owner_server_id',
+    'title',
+    'content',
+    'tags_json',
+    'usn',
+    'is_markdown',
+    'block_external_media',
+    'is_starred',
+    'is_trash',
+    'created_time',
+    'updated_time',
+    'is_dirty',
+    'local_is_new',
+    'local_is_deleted',
+  ];
+  static final _noteUpsert =
+      'INSERT INTO notes (${_noteColumns.join(',')}) VALUES (${List.filled(_noteColumns.length, '?').join(',')}) ON CONFLICT(account_id,server_id) DO UPDATE SET ${_noteColumns.skip(2).map((name) => name == 'block_external_media' ? '$name=MAX(notes.$name,excluded.$name)' : '$name=excluded.$name').join(',')}';
+  static List<Object?> _noteValues(
+    String accountId,
+    Note note, {
+    bool isDirty = false,
+    bool isNew = false,
+  }) => [
+    accountId,
+    note.noteId,
+    note.notebookId,
+    note.userId,
+    note.title,
+    note.content,
+    jsonEncode(note.tags),
+    note.usn,
+    note.isMarkdown ? 1 : 0,
+    note.blockExternalMedia ? 1 : 0,
+    note.isStarred ? 1 : 0,
+    note.isTrash ? 1 : 0,
+    note.createdTime,
+    note.updatedTime,
+    isDirty ? 1 : 0,
+    isNew ? 1 : 0,
+    0,
+  ];
   Future<void> _writeNote(
     String accountId,
     Note note, {
     required bool isDirty,
     required bool isNew,
     DatabaseExecutor? executor,
-  }) => (executor ?? raw).insert('notes', {
-    'account_id': accountId,
-    'server_id': note.noteId,
-    'notebook_server_id': note.notebookId,
-    'owner_server_id': note.userId,
-    'title': note.title,
-    'content': note.content,
-    'tags_json': jsonEncode(note.tags),
-    'usn': note.usn,
-    'is_markdown': note.isMarkdown ? 1 : 0,
-    'is_starred': note.isStarred ? 1 : 0,
-    'is_trash': note.isTrash ? 1 : 0,
-    'created_time': note.createdTime,
-    'updated_time': note.updatedTime,
-    'is_dirty': isDirty ? 1 : 0,
-    'local_is_new': isNew ? 1 : 0,
-    'local_is_deleted': 0,
-  }, conflictAlgorithm: ConflictAlgorithm.replace);
-
+  }) => (executor ?? raw).rawInsert(
+    _noteUpsert,
+    _noteValues(accountId, note, isDirty: isDirty, isNew: isNew),
+  );
   static void _insertNote(Batch batch, String accountId, Note note) {
-    batch.insert('notes', {
-      'account_id': accountId,
-      'server_id': note.noteId,
-      'notebook_server_id': note.notebookId,
-      'owner_server_id': note.userId,
-      'title': note.title,
-      'content': note.content,
-      'tags_json': jsonEncode(note.tags),
-      'usn': note.usn,
-      'is_markdown': note.isMarkdown ? 1 : 0,
-      'is_starred': note.isStarred ? 1 : 0,
-      'is_trash': note.isTrash ? 1 : 0,
-      'created_time': note.createdTime,
-      'updated_time': note.updatedTime,
-      'is_dirty': 0,
-      'local_is_new': 0,
-      'local_is_deleted': 0,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    batch.rawInsert(_noteUpsert, _noteValues(accountId, note));
   }
 
   Future<void> deactivate(String accountId) async {
@@ -2544,6 +2577,7 @@ class AppDatabase {
         .toList(growable: false),
     usn: row['usn']! as int,
     isMarkdown: row['is_markdown'] == 1,
+    blockExternalMedia: row['block_external_media'] == 1,
     isStarred: row['is_starred'] == 1,
     isTrash: row['is_trash'] == 1,
     isDeleted: row['local_is_deleted'] == 1,
@@ -2652,6 +2686,7 @@ class AppDatabase {
       tags_json TEXT NOT NULL DEFAULT '[]',
       usn INTEGER NOT NULL DEFAULT 0,
       is_markdown INTEGER NOT NULL DEFAULT 0,
+      block_external_media INTEGER NOT NULL DEFAULT 0,
       is_starred INTEGER NOT NULL DEFAULT 0,
       is_trash INTEGER NOT NULL DEFAULT 0,
       created_time TEXT NOT NULL DEFAULT '',

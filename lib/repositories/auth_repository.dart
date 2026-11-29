@@ -47,6 +47,8 @@ import '../domain/models/sharing_navigation.dart';
 import '../sync/sync_coordinator.dart';
 import '../services/note_image_picker.dart';
 import '../services/shared_text_inbox.dart';
+import '../services/ai_channel.dart';
+import '../services/external_note_image.dart';
 
 class StoredSession {
   const StoredSession({required this.account, required this.token});
@@ -79,6 +81,201 @@ class AuthRepository {
   }
 
   final Map<String, Future<void>> _presentationRefreshes = {};
+  final _aiChannels = <AiChannel>{};
+  void _closeAIChannels() {
+    for (final channel in List<AiChannel>.of(_aiChannels)) {
+      channel.close();
+    }
+  }
+
+  Future<void> _validateAIAccount(StoredSession session) async {
+    final active = await _database.activeAccount();
+    if (active?.cacheKey != session.account.cacheKey ||
+        await _sessions.read(session.account.cacheKey) != session.token) {
+      throw const SyncCancelled();
+    }
+  }
+
+  ExternalImageAccess externalImageAccess(
+    StoredSession session,
+    Note note,
+  ) => ExternalImageAccess(
+    server: session.account.server,
+    identity:
+        '${session.account.cacheKey}/${crypto.sha256.convert(utf8.encode(session.token))}/${note.noteId}/${note.usn}',
+    validate: () => _validateAIAccount(session),
+  );
+
+  Future<AiChannel> openAI(StoredSession session) async {
+    await _validateAIAccount(session);
+    late final AiChannel channel;
+    channel = AiChannel(
+      api: _api,
+      account: session.account,
+      token: session.token,
+      validate: () => _validateAIAccount(session),
+      prepareNote: (id) => _prepareAINote(session, id),
+      approveRun: (run) => _approveAIRun(session, run),
+      onClose: () => _aiChannels.remove(channel),
+    );
+    _aiChannels.add(channel);
+    return channel;
+  }
+
+  Future<Note> _prepareAINote(StoredSession session, String id) async {
+    await synchronize(session);
+    await _validateAIAccount(session);
+    final note = await _database.cachedNote(session.account.cacheKey, id);
+    if (note == null ||
+        note.isShared ||
+        note.isTrash ||
+        note.userId != session.account.userId ||
+        note.usn <= 0 ||
+        (await pendingNoteIds(session.account.cacheKey)).contains(id)) {
+      throw const ApiException('aiSyncRequired');
+    }
+    return note;
+  }
+
+  Future<AiJson> _approveAIRun(StoredSession session, AiJson run) async {
+    final id = run['noteId']?.toString() ?? '';
+    AiJson? result;
+    await _sync.runMetadataUpdate(
+      () async {
+        await _validateAIAccount(session);
+        final remote = AiChannel.object(
+          (await _api.aiRequest(
+            server: session.account.server,
+            token: session.token,
+            path: '/api2/ai/runs/${run['id']}',
+          ))['Run'],
+        );
+        if (remote['noteId'] != id ||
+            remote['proposalDigest'] != run['proposalDigest']) {
+          throw const ApiException('aiTaskConflict');
+        }
+        if (remote['proposalStatus'] == 'approved' &&
+            remote['status'] == 'completed') {
+          result = remote;
+          return;
+        }
+        if (remote['status'] != 'awaiting_approval') {
+          throw const ApiException('aiTaskConflict');
+        }
+        final expected = AiChannel.object(remote['snapshot']);
+        final note = await _database.cachedNote(session.account.cacheKey, id);
+        if (note == null ||
+            note.isShared ||
+            note.isTrash ||
+            note.userId != session.account.userId ||
+            (await pendingNoteIds(session.account.cacheKey)).contains(id) ||
+            note.usn != expected['usn'] ||
+            note.title != expected['title'] ||
+            note.content != expected['content'] ||
+            jsonEncode(note.tags) != jsonEncode(expected['tags'])) {
+          throw const ApiException('aiNoteChanged');
+        }
+        final proposal = AiChannel.object(remote['proposal']);
+        if (proposal['transfer'] is Map) {
+          await _checkAITransferCache(
+            session,
+            AiChannel.object(proposal['transfer']),
+          );
+        }
+        final response = await _api.aiRequest(
+          server: session.account.server,
+          token: session.token,
+          path: '/api2/ai/runs/${run['id']}/approve',
+          method: 'POST',
+          body: {'digest': run['proposalDigest']},
+        );
+        result = AiChannel.object(response['Run']);
+      },
+      account: session.account,
+      token: session.token,
+    );
+    await _validateAIAccount(session);
+    try {
+      final proposal = AiChannel.object(result!['proposal']);
+      if (proposal['transfer'] is Map) {
+        await _checkAITransferCache(
+          session,
+          AiChannel.object(proposal['transfer']),
+          compareVersion: false,
+        );
+      }
+      final resultId = '${result!['resultNoteId'] ?? id}';
+      final pending = await pendingNoteIds(session.account.cacheKey);
+      if (pending.contains(id) || pending.contains(resultId)) {
+        throw const ApiException('aiLocalRefreshPending');
+      }
+      await synchronize(session);
+      await _validateAIAccount(session);
+      final local = await _database.cachedNote(
+        session.account.cacheKey,
+        resultId,
+      );
+      if (local == null || local.usn < (result!['resultUsn'] as num).toInt()) {
+        throw const ApiException('aiLocalRefreshPending');
+      }
+    } on SyncCancelled {
+      rethrow;
+    } on Object {
+      result!['localRefreshPending'] = true;
+    }
+    return result!;
+  }
+
+  Future<void> _checkAITransferCache(
+    StoredSession session,
+    AiJson transfer, {
+    bool compareVersion = true,
+  }) async {
+    final source = AiChannel.object(transfer['source']);
+    final target = AiChannel.object(transfer['targetNotebook']);
+    final sourceId = '${source['noteId'] ?? ''}';
+    final sourceBook = '${source['notebookId'] ?? ''}';
+    final targetId = '${target['id'] ?? ''}';
+    final validId = RegExp(r'^[a-fA-F0-9]{24}$');
+    if (![sourceId, sourceBook, targetId].every(validId.hasMatch)) {
+      throw const ApiException('aiTaskConflict');
+    }
+    final account = session.account.cacheKey;
+    if ((await pendingNoteIds(account)).contains(sourceId)) {
+      throw const ApiException('aiNoteChanged');
+    }
+    final local = await _database.cachedNote(account, sourceId);
+    if (local != null &&
+        (local.isShared ||
+            local.isTrash ||
+            local.isDeleted ||
+            local.userId != session.account.userId ||
+            (compareVersion &&
+                (local.usn != source['usn'] ||
+                    local.notebookId != sourceBook ||
+                    local.title != source['title'] ||
+                    local.isMarkdown != source['markdown'] ||
+                    jsonEncode(local.tags) != jsonEncode(source['tags']) ||
+                    crypto.sha256
+                            .convert(utf8.encode(local.content))
+                            .toString() !=
+                        source['contentDigest'])))) {
+      throw const ApiException('aiNoteChanged');
+    }
+    for (final bookId in {sourceBook, targetId}) {
+      final book = await _database.cachedNotebook(account, bookId);
+      if (book != null &&
+          (book.isDirty ||
+              book.isDeleted ||
+              (compareVersion &&
+                  bookId == targetId &&
+                  (book.usn != target['usn'] ||
+                      book.title != target['title'])))) {
+        throw const ApiException('aiNoteChanged');
+      }
+    }
+  }
+
   final Map<String, Future<List<SharedNote>>> _sharedRefreshes = {};
   final Map<String, Future<List<NoteFile>>> _fileRefreshes = {};
   final Map<String, Future<Uint8List>> _inlineDownloads = {};
@@ -1072,8 +1269,10 @@ class AuthRepository {
   }
 
   /// Switching is local: keep dirty rows and credentials for every other account.
-  Future<StoredSession> switchAccount(String accountKey) =>
-      _sync.changeSession(() => _switchAccount(accountKey));
+  Future<StoredSession> switchAccount(String accountKey) {
+    _closeAIChannels();
+    return _sync.changeSession(() => _switchAccount(accountKey));
+  }
 
   Future<StoredSession> _switchAccount(String accountKey) async {
     final accounts = await _database.cachedAccounts();
@@ -1130,6 +1329,7 @@ class AuthRepository {
     required bool resetCache,
     SyncProgressCallback? onProgress,
   }) async {
+    _closeAIChannels();
     final cancellation = Cancellation();
     if (_loginCancellation != null) throw StateError('sessionChangeInProgress');
     _loginCancellation = cancellation;
@@ -1225,6 +1425,7 @@ class AuthRepository {
     StoredSession session, {
     bool discardSessionWithPendingChanges = false,
   }) async {
+    _closeAIChannels();
     // Keep the existing protection for independently initiated mutations.
     // Sync jobs are cancellable, but an explicit upload/edit should finish
     // before its UI can log out and discard the active credentials.
