@@ -49,6 +49,41 @@ class Api2Client {
   static const requiredApiVersion = '1.1.0';
   static const syncNotePageSize = 20;
   static const syncMetadataPageSize = 500;
+
+  Future<int> setPrivate({
+    required Uri server,
+    required String token,
+    required String id,
+    required bool notebook,
+    required bool private,
+    required int usn,
+  }) async {
+    final result = await _requestJson(
+      server: server,
+      token: token,
+      path: '/api2/${notebook ? 'notebook' : 'note'}/private',
+      method: 'POST',
+      body: {
+        notebook ? 'notebookId' : 'noteId': id,
+        'private': private,
+        'usn': usn,
+      },
+    );
+    if (result['Usn'] is! num) throw const ApiException('invalidResponse');
+    return (result['Usn'] as num).toInt();
+  }
+
+  Future<Map<String, Object?>> aiDocument({
+    required Uri server,
+    required String token,
+    required String id,
+  }) => _requestJson(
+    server: server,
+    token: token,
+    path: '/api2/document',
+    method: 'POST',
+    body: {'noteId': id},
+  );
   final String clientVersion;
   final http.Client _http;
   final Duration requestTimeout;
@@ -75,10 +110,12 @@ class Api2Client {
       token: token,
       query: query,
       body: body,
+      timeout: path == '/api2/ai/proxy' ? const Duration(minutes: 5) : null,
     );
   }
 
   static void _validateAiPath(String method, String path) {
+    if (path == '/api2/ai/proxy' && method == 'POST') return;
     if ((path == '/api2/ai/capabilities' ||
             path == '/api2/ai/notebooks' ||
             path == '/api2/ai/shared-notes' ||
@@ -1806,6 +1843,7 @@ class Api2Client {
     String? token,
     Map<String, String> query = const {},
     Object? body,
+    Duration? timeout,
   }) async {
     final value = await _request(
       server: server,
@@ -1814,6 +1852,7 @@ class Api2Client {
       token: token,
       query: query,
       body: body,
+      timeout: timeout,
     );
     return _map(value);
   }
@@ -1913,6 +1952,7 @@ class Api2Client {
       'IsTrash': '${note.isTrash}',
       'IsBlog': 'false',
       'IsStar': '${note.isStarred}',
+      if (isNew) 'IsPrivate': '${note.isPrivate}',
       'CreatedTime': note.createdTime,
       'UpdatedTime': note.updatedTime,
     };

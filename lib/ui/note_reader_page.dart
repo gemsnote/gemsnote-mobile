@@ -16,6 +16,7 @@ class NoteReaderPage extends StatefulWidget {
     required this.note,
     this.onEdit,
     this.onAI,
+    this.onTogglePrivate,
     this.onSharedOrganize,
     this.loadSharing,
     this.loadCachedSharing,
@@ -43,6 +44,7 @@ class NoteReaderPage extends StatefulWidget {
 
   final Note note;
   final Future<bool> Function()? onAI;
+  final Future<void> Function()? onTogglePrivate;
   final Future<void> Function()? onSharedOrganize;
   final Future<List<String>> Function()? loadSharing;
   final Future<List<String>> Function()? loadCachedSharing;
@@ -183,8 +185,47 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
               child: const Icon(Icons.auto_awesome),
             ),
       appBar: AppBar(
-        title: Text(note.title.isEmpty ? tr(context, 'm0275') : note.title),
+        title: Row(
+          children: [
+            if (note.isPrivate || note.aiPrivate)
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: Icon(Icons.lock_outline, size: 14),
+              ),
+            Expanded(
+              child: Text(
+                note.title.isEmpty ? tr(context, 'm0275') : note.title,
+              ),
+            ),
+          ],
+        ),
         actions: [
+          if (!widget.readOnly &&
+              !note.isTrash &&
+              widget.onTogglePrivate != null)
+            IconButton(
+              tooltip: tr(
+                context,
+                note.isPrivate ? 'unsetPrivate' : 'setPrivate',
+              ),
+              icon: Icon(
+                note.isPrivate ? Icons.lock_outline : Icons.lock_open_outlined,
+              ),
+              onPressed: () async {
+                try {
+                  await widget.onTogglePrivate!();
+                  if (context.mounted) Navigator.pop(context);
+                } on Object catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(AppStrings.of(context).errorMessage(e)),
+                      ),
+                    );
+                  }
+                }
+              },
+            ),
           if (note.isMarkdown || widget.safeHtmlPreview) ...[
             IconButton(
               tooltip: _showSource

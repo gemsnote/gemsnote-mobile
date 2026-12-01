@@ -23,6 +23,7 @@ class NoteEditorPage extends StatefulWidget {
     required this.note,
     required this.saveText,
     this.onAI,
+    this.onTogglePrivate,
     this.loadCachedImage,
     this.externalImages,
     this.uploadImage,
@@ -34,6 +35,7 @@ class NoteEditorPage extends StatefulWidget {
 
   final Note note;
   final Future<bool> Function(Note)? onAI;
+  final Future<void> Function()? onTogglePrivate;
   final Future<NoteImageUpload?> Function()? pickImage;
   final Future<void> Function(NoteImageUpload image)? stageImage;
   final Future<String> Function(NoteImageUpload image)? stageVisualImage;
@@ -398,6 +400,40 @@ class _NoteEditorPageState extends State<NoteEditorPage>
         widget.note.isMarkdown ? tr(context, 'm0177') : tr(context, 'm0178'),
       ),
       actions: [
+        if (widget.onTogglePrivate != null)
+          IconButton(
+            tooltip: tr(
+              context,
+              widget.note.isPrivate ? 'unsetPrivate' : 'setPrivate',
+            ),
+            icon: Icon(
+              widget.note.isPrivate
+                  ? Icons.lock_outline
+                  : Icons.lock_open_outlined,
+            ),
+            onPressed: _busy
+                ? null
+                : () async {
+                    if (!await _flush() || !context.mounted) return;
+                    try {
+                      await widget.onTogglePrivate!();
+                      if (context.mounted) {
+                        setState(() => _allowPop = true);
+                        Navigator.pop(context);
+                      }
+                    } on Object catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              AppStrings.of(context).errorMessage(e),
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+          ),
         if (!widget.note.isMarkdown)
           IconButton(
             tooltip: tr(context, 'm0179'),
@@ -477,7 +513,12 @@ class _NoteEditorPageState extends State<NoteEditorPage>
               readOnly: _busy,
               controller: _title,
               autofocus: widget.note.title.isEmpty,
-              decoration: InputDecoration(hintText: tr(context, 'm0185')),
+              decoration: InputDecoration(
+                hintText: tr(context, 'm0185'),
+                prefixIcon: widget.note.isPrivate || widget.note.aiPrivate
+                    ? const Icon(Icons.lock_outline, size: 14)
+                    : null,
+              ),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 12),

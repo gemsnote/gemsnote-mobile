@@ -4370,5 +4370,61 @@
   "aiHandoffCarried": {
     "zh": "已接续确认的摘要",
     "en": "Confirmed summary carried over"
+  },
+  "setPrivate": {
+    "zh": "设为私有",
+    "en": "Set private"
+  },
+  "unsetPrivate": {
+    "zh": "取消私有",
+    "en": "Remove private"
+  },
+  "aiPrivateRead": {
+    "zh": "允许 AI 本次读取这篇私有笔记？每篇每次读取均需单独授权。",
+    "en": "Allow AI to read this private note this time? Every read needs separate consent."
+  },
+  "aiPermissionAsk": {
+    "zh": "每次询问",
+    "en": "Ask each time"
+  },
+  "aiPermissionRead": {
+    "zh": "授权只读",
+    "en": "Allow reads"
+  },
+  "aiPermissionFull": {
+    "zh": "完全授权",
+    "en": "Full access"
+  },
+  "aiReadPermission": {
+    "zh": "允许 AI 本次读取这篇笔记？",
+    "en": "Allow AI to read this note?"
+  },
+  "aiClientReview": {
+    "zh": "核对修改差异",
+    "en": "Review changes"
+  },
+  "aiBefore": {
+    "zh": "修改前",
+    "en": "Before"
+  },
+  "aiAfter": {
+    "zh": "修改后",
+    "en": "After"
+  },
+  "aiClientHint": {
+    "zh": "回车发送，Alt+回车换行",
+    "en": "Enter to send, Alt+Enter for a new line"
+  },
+  "aiClientLocal": {
+    "zh": "AI 修改已保存在本地，稍后同步至服务端。",
+    "en": "AI changes saved locally. Sync to upload them."
+  },
+  "aiClientNewConversation": {
+    "zh": "切换模型将开始新的对话，是否继续？",
+    "en": "Switching models starts a new conversation. Continue?"
+  },
+  "aiConfirmOperation": {
+    "zh": "允许 AI 执行以下操作？",
+    "en": "Allow AI to perform this operation?"
   }
 }

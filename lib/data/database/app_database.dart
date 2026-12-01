@@ -40,8 +40,23 @@ import '../../domain/models/shared_note.dart';
 class AppDatabase {
   AppDatabase._(this.raw);
 
-  static const schemaVersion = 24;
+  static const schemaVersion = 25;
   final Database raw;
+
+  Future<void> cachePrivacy(
+    String accountId,
+    String id, {
+    required bool notebook,
+    required bool private,
+    required int usn,
+  }) async {
+    await raw.update(
+      notebook ? 'notebooks' : 'notes',
+      {'is_private': private ? 1 : 0, 'usn': usn},
+      where: 'account_id = ? AND server_id = ?',
+      whereArgs: [accountId, id],
+    );
+  }
 
   static Future<AppDatabase> open({String? databasePath}) async {
     final filePath =
@@ -60,6 +75,16 @@ class AppDatabase {
         }
       },
       onUpgrade: (db, oldVersion, _) async {
+        if (oldVersion < 25) {
+          for (final table in ['notes', 'notebooks']) {
+            final columns = await db.rawQuery('PRAGMA table_info($table)');
+            if (!columns.any((row) => row['name'] == 'is_private')) {
+              await db.execute(
+                'ALTER TABLE $table ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
+              );
+            }
+          }
+        }
         if (oldVersion < 24) {
           final columns = await db.rawQuery('PRAGMA table_info(notes)');
           if (!columns.any((row) => row['name'] == 'block_external_media')) {
@@ -883,6 +908,7 @@ class AppDatabase {
           'sequence': notebook.sequence,
           'usn': notebook.usn,
           'number_notes': notebook.numberNotes,
+          'is_private': notebook.isPrivate ? 1 : 0,
         });
       }
       for (final note in notes.where((item) => !item.isDeleted)) {
@@ -897,6 +923,7 @@ class AppDatabase {
           'usn': note.usn,
           'is_markdown': note.isMarkdown ? 1 : 0,
           'block_external_media': note.blockExternalMedia ? 1 : 0,
+          'is_private': note.isPrivate ? 1 : 0,
           'is_starred': note.isStarred ? 1 : 0,
           'is_trash': note.isTrash ? 1 : 0,
           'created_time': note.createdTime,
@@ -973,6 +1000,7 @@ class AppDatabase {
             'sequence': notebook.sequence,
             'usn': notebook.usn,
             'number_notes': notebook.numberNotes,
+            'is_private': notebook.isPrivate ? 1 : 0,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
@@ -1048,6 +1076,7 @@ class AppDatabase {
             usn: row['usn']! as int,
             numberNotes: row['actual_number_notes']! as int,
             isDirty: row['is_dirty'] == 1,
+            isPrivate: row['is_private'] == 1,
             isDeleted: false,
           ),
         )
@@ -1063,6 +1092,7 @@ class AppDatabase {
     numberNotes: row['number_notes']! as int,
     isDeleted: false,
     isDirty: row['is_dirty'] == 1,
+    isPrivate: row['is_private'] == 1,
   );
 
   Future<Notebook?> cachedNotebook(String accountId, String id) async {
@@ -1312,6 +1342,7 @@ class AppDatabase {
       'sequence': notebook.sequence,
       'usn': notebook.usn,
       'number_notes': notebook.numberNotes,
+      'is_private': notebook.isPrivate ? 1 : 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   });
 
@@ -1498,6 +1529,8 @@ class AppDatabase {
                 'tags_json',
                 'usn',
                 'is_markdown',
+                'is_private',
+                'block_external_media',
                 'is_starred',
                 'is_trash',
                 'local_is_deleted',
@@ -2509,6 +2542,7 @@ class AppDatabase {
     'usn',
     'is_markdown',
     'block_external_media',
+    'is_private',
     'is_starred',
     'is_trash',
     'created_time',
@@ -2535,6 +2569,7 @@ class AppDatabase {
     note.usn,
     note.isMarkdown ? 1 : 0,
     note.blockExternalMedia ? 1 : 0,
+    note.isPrivate ? 1 : 0,
     note.isStarred ? 1 : 0,
     note.isTrash ? 1 : 0,
     note.createdTime,
@@ -2578,6 +2613,7 @@ class AppDatabase {
     usn: row['usn']! as int,
     isMarkdown: row['is_markdown'] == 1,
     blockExternalMedia: row['block_external_media'] == 1,
+    isPrivate: row['is_private'] == 1,
     isStarred: row['is_starred'] == 1,
     isTrash: row['is_trash'] == 1,
     isDeleted: row['local_is_deleted'] == 1,
@@ -2672,6 +2708,7 @@ class AppDatabase {
       sequence INTEGER NOT NULL DEFAULT 0,
       usn INTEGER NOT NULL DEFAULT 0,
       number_notes INTEGER NOT NULL DEFAULT 0,
+      is_private INTEGER NOT NULL DEFAULT 0,
       is_dirty INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (account_id, server_id),
       FOREIGN KEY (account_id) REFERENCES accounts(account_id) ON DELETE CASCADE
@@ -2687,6 +2724,7 @@ class AppDatabase {
       usn INTEGER NOT NULL DEFAULT 0,
       is_markdown INTEGER NOT NULL DEFAULT 0,
       block_external_media INTEGER NOT NULL DEFAULT 0,
+      is_private INTEGER NOT NULL DEFAULT 0,
       is_starred INTEGER NOT NULL DEFAULT 0,
       is_trash INTEGER NOT NULL DEFAULT 0,
       created_time TEXT NOT NULL DEFAULT '',

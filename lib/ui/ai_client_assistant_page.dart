@@ -1,0 +1,449 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/async/cancellation.dart';
+import '../domain/models/note.dart';
+import '../l10n/app_strings.dart';
+import '../repositories/auth_repository.dart';
+import '../services/ai_channel.dart';
+import '../services/ai_client_harness.dart';
+import 'ai_profiles_page.dart';
+
+/// Private notes use the client-owned harness so every read can be approved
+/// before its text is sent to the model proxy.
+class AiClientAssistantPage extends StatefulWidget {
+  const AiClientAssistantPage({
+    super.key,
+    required this.repository,
+    required this.session,
+    required this.note,
+  });
+  final AuthRepository repository;
+  final StoredSession session;
+  final Note note;
+  @override
+  State<AiClientAssistantPage> createState() => _AiClientAssistantPageState();
+}
+
+class _AiClientAssistantPageState extends State<AiClientAssistantPage> {
+  final _input = TextEditingController();
+  final _rows = <({bool user, String text})>[];
+  AiChannel? _channel;
+  AiClientHarness? _harness;
+  List<AiJson> _profiles = [];
+  String? _selected;
+  AiAuthorization _mode = AiAuthorization.ask;
+  bool _busy = false, _loading = true, _changed = false;
+  Object? _error;
+  Cancellation? _run;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final channel = await widget.repository.openAI(widget.session);
+      if (!mounted) {
+        channel.dispose();
+        return;
+      }
+      _channel?.dispose();
+      _channel = channel;
+      final result = await channel.request('/api2/ai/profiles');
+      if (!mounted) return;
+      setState(() {
+        _profiles = (result['Profiles'] as List? ?? [])
+            .map(AiChannel.object)
+            .toList();
+        if (!_profiles.any((p) => p['id'] == _selected)) {
+          _selected =
+              (_profiles.where((p) => p['default'] == true).firstOrNull ??
+                      _profiles.firstOrNull)?['id']
+                  as String?;
+        }
+      });
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<bool> _confirm(String title, Widget content) async {
+    if (!mounted || _run?.cancelled == true) return false;
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: content,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(AppStrings.of(ctx).label('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(AppStrings.of(ctx).label('确定')),
+          ),
+        ],
+      ),
+    );
+    return result == true && mounted && _run?.cancelled != true;
+  }
+
+  Future<bool> _authorize(Note note, bool private) => _confirm(
+    tr(context, private ? 'aiPrivateRead' : 'aiReadPermission'),
+    Text(note.title),
+  );
+  Future<bool> _review(Note before, Note after) async {
+    if (_mode != AiAuthorization.full) {
+      return _confirm(
+        tr(context, 'aiClientReview'),
+        SizedBox(
+          width: 600,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr(context, 'aiBefore'),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                SelectableText(
+                  '${before.title}\n${before.tags.join(', ')}\n${before.content}',
+                ),
+                const Divider(),
+                Text(
+                  tr(context, 'aiAfter'),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                SelectableText(
+                  '${after.title}\n${after.tags.join(', ')}\n${after.content}',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    setState(
+      () => _rows.add((
+        user: false,
+        text:
+            '${tr(context, 'aiBefore')}:\n${before.title}\n${before.tags.join(', ')}\n${before.content}\n\n${tr(context, 'aiAfter')}:\n${after.title}\n${after.tags.join(', ')}\n${after.content}',
+      )),
+    );
+    await Future<void>.delayed(Duration.zero);
+    return true;
+  }
+
+  AiClientHarness _createHarness() => AiClientHarness(
+    currentId: widget.note.noteId,
+    request: (body) =>
+        _channel!.request('/api2/ai/proxy', method: 'POST', body: body),
+    loadNote: (id) => widget.repository.clientAINote(widget.session, id),
+    loadBooks: () =>
+        widget.repository.notebooks(widget.session.account.cacheKey),
+    loadNotes: () =>
+        widget.repository.noteSummaries(widget.session.account.cacheKey),
+    save: (before, after) =>
+        widget.repository.saveClientAI(widget.session, before, after),
+    create: (notebook, title, content, tags) async {
+      final note = await widget.repository.createNote(
+        widget.session,
+        notebookId: notebook,
+        isMarkdown: true,
+        title: title,
+        content: content,
+        tags: tags,
+      );
+      await widget.repository.saveNote(
+        widget.session,
+        note.copyWith(blockExternalMedia: true),
+      );
+      return note;
+    },
+    share: (note, username) =>
+        widget.repository.shareNote(widget.session, note, username),
+    confirmOperation: (operation, description) => _confirm(
+      tr(context, 'aiConfirmOperation'),
+      Text('${_operationLabel(operation)}\n$description'),
+    ),
+    review: _review,
+    authorize: _authorize,
+    message: (text) {
+      if (mounted) setState(() => _rows.add((user: false, text: text)));
+    },
+    check: () async {
+      _run?.check();
+      if (!mounted) throw const SyncCancelled();
+      await _channel!.check();
+    },
+    mode: () => _mode,
+  );
+
+  String _operationLabel(String operation) => operation == 'search_notes'
+      ? tr(context, 'aiToolSearch')
+      : operation == 'list_notebooks'
+      ? tr(context, 'aiToolNotebooks')
+      : AppStrings.of(context).label(switch (operation) {
+          'move_note' => '移动',
+          'delete_note' => '删除',
+          'share_note' => '共享',
+          'create_note' => '新增',
+          _ => operation,
+        });
+  Future<void> _send() async {
+    if (_busy || _loading || _input.text.trim().isEmpty || _selected == null) {
+      return;
+    }
+    final prompt = _input.text.trim();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    _run = Cancellation();
+    try {
+      if (_channel == null || _channel!.closed) await _load();
+      _run!.check();
+      final profile = _profiles.firstWhere((p) => p['id'] == _selected);
+      _harness ??= _createHarness();
+      setState(() {
+        _rows.add((user: true, text: prompt));
+        _input.clear();
+      });
+      await _harness!.run(prompt, profile);
+      _changed = _changed || _harness!.changed;
+    } on SyncCancelled {
+      _harness = null;
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _stop() {
+    _changed = _changed || (_harness?.changed ?? false);
+    _run?.cancel();
+    _channel?.close();
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    _channel?.dispose();
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) {
+        _stop();
+        Navigator.pop(context, _changed);
+      }
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(tr(context, 'aiTitle')),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: tr(context, 'aiModels'),
+            onPressed: _busy
+                ? null
+                : () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => AiProfilesPage(
+                          repository: widget.repository,
+                          session: widget.session,
+                        ),
+                      ),
+                    );
+                    await _load();
+                  },
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_loading) const LinearProgressIndicator(),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                AppStrings.of(context).errorMessage(_error!),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: _rows.length,
+              itemBuilder: (context, index) {
+                final row = _rows[index];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: SelectableText(
+                          row.text,
+                          style: const TextStyle(fontSize: 13, height: 1.35),
+                        ),
+                      ),
+                      if (row.user)
+                        IconButton(
+                          iconSize: 15,
+                          visualDensity: VisualDensity.compact,
+                          tooltip: AppStrings.of(context).label('编辑'),
+                          onPressed: _busy
+                              ? null
+                              : () => _input.text = row.text,
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                      if (row.user)
+                        IconButton(
+                          iconSize: 15,
+                          visualDensity: VisualDensity.compact,
+                          tooltip: AppStrings.of(context).label('重试'),
+                          onPressed: _busy
+                              ? null
+                              : () {
+                                  _input.text = row.text;
+                                  _send();
+                                },
+                          icon: const Icon(Icons.replay),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          const Divider(height: 1),
+          if (_busy)
+            Row(
+              children: [
+                const Expanded(child: LinearProgressIndicator()),
+                IconButton(
+                  onPressed: _stop,
+                  tooltip: AppStrings.of(context).label('取消'),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Focus(
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.enter &&
+                    !HardwareKeyboard.instance.isAltPressed &&
+                    !_input.value.composing.isValid) {
+                  _send();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 5,
+                style: const TextStyle(fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: tr(context, 'aiClientHint'),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButton<String>(
+                    isExpanded: true,
+                    value: _selected,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    items: [
+                      for (final profile in _profiles)
+                        DropdownMenuItem(
+                          value: '${profile['id']}',
+                          child: Text(
+                            '${profile['label']} · ${profile['model']}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (id) async {
+                            if (id == _selected) return;
+                            if (_rows.isNotEmpty &&
+                                !await _confirm(
+                                  tr(context, 'aiClientNewConversation'),
+                                  const SizedBox.shrink(),
+                                )) {
+                              return;
+                            }
+                            if (mounted) {
+                              setState(() {
+                                _selected = id;
+                                _harness = null;
+                                _rows.clear();
+                              });
+                            }
+                          },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                DropdownButton<AiAuthorization>(
+                  value: _mode,
+                  style: Theme.of(context).textTheme.bodySmall,
+                  items: [
+                    for (final mode in AiAuthorization.values)
+                      DropdownMenuItem(
+                        value: mode,
+                        child: Text(
+                          tr(context, switch (mode) {
+                            AiAuthorization.ask => 'aiPermissionAsk',
+                            AiAuthorization.read => 'aiPermissionRead',
+                            AiAuthorization.full => 'aiPermissionFull',
+                          }),
+                        ),
+                      ),
+                  ],
+                  onChanged: _busy
+                      ? null
+                      : (mode) {
+                          if (mode != null) setState(() => _mode = mode);
+                        },
+                ),
+              ],
+            ),
+          ),
+          if (_changed)
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: Text(
+                tr(context, 'aiClientLocal'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}

@@ -1,5 +1,26 @@
 import 'notebook.dart';
 
+Set<String> privateNotebookIds(Iterable<Notebook> notebooks) {
+  final byId = {for (final book in notebooks) book.notebookId: book};
+  final result = <String>{};
+  for (final book in notebooks) {
+    var id = book.notebookId;
+    final seen = <String>{};
+    while (id.isNotEmpty) {
+      final ancestor = byId[id];
+      if (!seen.add(id) ||
+          ancestor == null ||
+          ancestor.isDeleted ||
+          ancestor.isPrivate) {
+        result.add(book.notebookId);
+        break;
+      }
+      id = ancestor.parentNotebookId;
+    }
+  }
+  return result;
+}
+
 /// Validate original parent links, not the presentation tree's repaired edges.
 bool canMoveNotebook(
   Iterable<Notebook> notebooks,

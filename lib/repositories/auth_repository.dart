@@ -122,6 +122,112 @@ class AuthRepository {
     return channel;
   }
 
+  Future<void> setPrivate(
+    StoredSession session,
+    String id, {
+    required bool notebook,
+    required bool private,
+  }) => _inActiveSession(
+    session,
+    () => _sync.runMetadataUpdate(() async {
+      await _validateAIAccount(session);
+      final usn = notebook
+          ? (await _database.cachedNotebook(session.account.cacheKey, id))?.usn
+          : (await _database.cachedNote(session.account.cacheKey, id))?.usn;
+      if (usn == null || usn <= 0) throw const ApiException('aiSyncRequired');
+      final updated = await _api.setPrivate(
+        server: session.account.server,
+        token: session.token,
+        id: id,
+        notebook: notebook,
+        private: private,
+        usn: usn,
+      );
+      await _validateAIAccount(session);
+      await _database.cachePrivacy(
+        session.account.cacheKey,
+        id,
+        notebook: notebook,
+        private: private,
+        usn: updated,
+      );
+    }),
+  );
+
+  Future<Note> withPrivacy(String accountId, Note note) async {
+    final notebooks = await _database.notebooks(accountId);
+    final books = privateNotebookIds(notebooks);
+    return note.copyWith(
+      aiPrivate:
+          note.isPrivate ||
+          books.contains(note.notebookId) ||
+          (note.notebookId.isNotEmpty &&
+              !notebooks.any((b) => b.notebookId == note.notebookId)),
+    );
+  }
+
+  Future<AiJson> aiDocument(StoredSession session, String id) async {
+    await _validateAIAccount(session);
+    final result = await _api.aiDocument(
+      server: session.account.server,
+      token: session.token,
+      id: id,
+    );
+    await _validateAIAccount(session);
+    return result;
+  }
+
+  Future<Note> clientAINote(StoredSession session, String id) async {
+    await _validateAIAccount(session);
+    var note = await _database.cachedNote(session.account.cacheKey, id);
+    if (note == null ||
+        note.isTrash ||
+        note.isDeleted ||
+        note.isShared ||
+        note.userId != session.account.userId) {
+      throw const ApiException('noAuth');
+    }
+    note = await withPrivacy(session.account.cacheKey, note);
+    if (note.usn > 0) {
+      final remote = await aiDocument(session, id);
+      note = note.copyWith(
+        aiPrivate: note.aiPrivate || remote['AIPrivate'] == true,
+      );
+    }
+    await _validateAIAccount(session);
+    return note;
+  }
+
+  Future<void> saveClientAI(StoredSession session, Note before, Note after) =>
+      _inActiveSession(
+        session,
+        () => _sync.runMetadataUpdate(() async {
+          final current = await _database.cachedNote(
+            session.account.cacheKey,
+            before.noteId,
+          );
+          if (current == null ||
+              current.usn != before.usn ||
+              current.content != before.content ||
+              current.title != before.title ||
+              jsonEncode(current.tags) != jsonEncode(before.tags) ||
+              current.notebookId != before.notebookId ||
+              current.isStarred != before.isStarred ||
+              current.isMarkdown != before.isMarkdown ||
+              current.isTrash ||
+              current.isDeleted) {
+            throw const ApiException('aiNoteChanged');
+          }
+          await _database.saveLocalNote(
+            session.account.cacheKey,
+            after.copyWith(
+              blockExternalMedia: true,
+              updatedTime: DateTime.now().toUtc().toIso8601String(),
+            ),
+          );
+        }),
+      );
+
   Future<Note> _prepareAINote(StoredSession session, String id) async {
     await synchronize(session);
     await _validateAIAccount(session);
@@ -1476,6 +1582,7 @@ class AuthRepository {
                 placed.where((n) => n.notebookId == b.notebookId).length,
             isDeleted: b.isDeleted,
             isDirty: b.isDirty,
+            isPrivate: b.isPrivate,
           ),
         )
         .toList();
@@ -2230,10 +2337,23 @@ class AuthRepository {
       trashOnly: trashOnly,
       includeContent: false,
     );
-    if (starredOnly || trashOnly) return own;
+    final books = await _database.notebooks(accountId);
+    final hiddenBooks = privateNotebookIds(books);
+    final knownBooks = books.map((b) => b.notebookId).toSet();
+    final marked = own
+        .map(
+          (n) => n.copyWith(
+            aiPrivate:
+                n.isPrivate ||
+                hiddenBooks.contains(n.notebookId) ||
+                (n.notebookId.isNotEmpty && !knownBooks.contains(n.notebookId)),
+          ),
+        )
+        .toList();
+    if (starredOnly || trashOnly) return marked;
     final ids = own.map((n) => n.noteId).toSet();
     return [
-      ...own,
+      ...marked,
       ...(await _placedSharedNotes(accountId)).where(
         (n) =>
             !ids.contains(n.noteId) &&
@@ -2801,10 +2921,10 @@ class AuthRepository {
   ) => _database.saveNoteTags(session.account.cacheKey, noteId, tags);
 
   Future<Note> noteForReading(String accountId, Note note) async {
-    if (note.contentLoaded) return note;
+    if (note.contentLoaded) return withPrivacy(accountId, note);
     final full = await _database.cachedNote(accountId, note.noteId);
     if (full == null) throw StateError('noteIdNotExists');
-    return full;
+    return withPrivacy(accountId, full);
   }
 
   Future<void> saveNote(StoredSession session, Note note) async {

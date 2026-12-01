@@ -1,3 +1,4 @@
+import 'ai_client_assistant_page.dart';
 import '../core/async/cancellation.dart';
 import 'note_sharing_dialog.dart';
 import 'shared_by_me_page.dart';
@@ -1250,6 +1251,12 @@ class _WorkspacePageState extends State<WorkspacePage>
       MaterialPageRoute<void>(
         builder: (readerContext) => NoteReaderPage(
           note: note,
+          onTogglePrivate: () => widget.repository.setPrivate(
+            widget.session,
+            note.noteId,
+            notebook: false,
+            private: !note.isPrivate,
+          ),
           externalImages: note.blockExternalMedia
               ? widget.repository.externalImageAccess(widget.session, note)
               : null,
@@ -1258,11 +1265,17 @@ class _WorkspacePageState extends State<WorkspacePage>
               : () async =>
                     await Navigator.of(readerContext).push<bool>(
                       MaterialPageRoute(
-                        builder: (_) => AiAssistantPage(
-                          repository: widget.repository,
-                          session: widget.session,
-                          note: note,
-                        ),
+                        builder: (_) => (note.isPrivate || note.aiPrivate)
+                            ? AiClientAssistantPage(
+                                repository: widget.repository,
+                                session: widget.session,
+                                note: note,
+                              )
+                            : AiAssistantPage(
+                                repository: widget.repository,
+                                session: widget.session,
+                                note: note,
+                              ),
                       ),
                     ) ??
                     false,
@@ -1489,6 +1502,12 @@ class _WorkspacePageState extends State<WorkspacePage>
       MaterialPageRoute(
         builder: (_) => NoteEditorPage(
           note: note,
+          onTogglePrivate: () => widget.repository.setPrivate(
+            widget.session,
+            note.noteId,
+            notebook: false,
+            private: !note.isPrivate,
+          ),
           externalImages: note.blockExternalMedia
               ? widget.repository.externalImageAccess(widget.session, note)
               : null,
@@ -1497,11 +1516,17 @@ class _WorkspacePageState extends State<WorkspacePage>
               : (source) async =>
                     await Navigator.of(context).push<bool>(
                       MaterialPageRoute(
-                        builder: (_) => AiAssistantPage(
-                          repository: widget.repository,
-                          session: widget.session,
-                          note: source,
-                        ),
+                        builder: (_) => (source.isPrivate || source.aiPrivate)
+                            ? AiClientAssistantPage(
+                                repository: widget.repository,
+                                session: widget.session,
+                                note: source,
+                              )
+                            : AiAssistantPage(
+                                repository: widget.repository,
+                                session: widget.session,
+                                note: source,
+                              ),
                       ),
                     ) ??
                     false,
@@ -2083,6 +2108,30 @@ class _WorkspacePageState extends State<WorkspacePage>
     await _refreshPending();
   }
 
+  Future<void> _setBookPrivate(Notebook notebook) async {
+    try {
+      await widget.repository.setPrivate(
+        widget.session,
+        notebook.notebookId,
+        notebook: true,
+        private: !notebook.isPrivate,
+      );
+      if (!mounted) return;
+      setState(
+        () => _notebooks = widget.repository.notebooks(
+          widget.session.account.cacheKey,
+        ),
+      );
+      await _reloadNotes();
+    } on Object catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppStrings.of(context).errorMessage(e))),
+        );
+      }
+    }
+  }
+
   Future<void> _deleteNotebook(Notebook notebook) async {
     if (_accountOpen || _syncing || _loggingOut || _signedOut) return;
     _accountOpen = true;
@@ -2500,10 +2549,22 @@ class _WorkspacePageState extends State<WorkspacePage>
                           ),
                     title: Tooltip(
                       message: notebook.title,
-                      child: Text(
-                        notebook.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Row(
+                        children: [
+                          if (privateNotebookIds(notebooks)
+                              .contains(notebook.notebookId))
+                            const Padding(
+                              padding: EdgeInsets.only(right: 4),
+                              child: Icon(Icons.lock_outline, size: 14),
+                            ),
+                          Expanded(
+                            child: Text(
+                              notebook.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     trailing: Row(
@@ -2544,6 +2605,7 @@ class _WorkspacePageState extends State<WorkspacePage>
                               _editNotebook(parentId: notebook.notebookId);
                             }
                             if (action == 'move') _moveNotebook(notebook);
+                            if (action == 'private') _setBookPrivate(notebook);
                             if (action == 'delete') _deleteNotebook(notebook);
                             if (action == 'recoverCreation' ||
                                 action == 'reviewConflict') {
@@ -2566,6 +2628,17 @@ class _WorkspacePageState extends State<WorkspacePage>
                             PopupMenuItem(
                               value: 'delete',
                               child: Text(tr(context, 'm0672')),
+                            ),
+                            PopupMenuItem(
+                              value: 'private',
+                              child: Text(
+                                tr(
+                                  context,
+                                  notebook.isPrivate
+                                      ? 'unsetPrivate'
+                                      : 'setPrivate',
+                                ),
+                              ),
                             ),
                             const PopupMenuDivider(),
                             PopupMenuItem(
@@ -2785,6 +2858,11 @@ class _WorkspacePageState extends State<WorkspacePage>
                         ),
                         title: Row(
                           children: [
+                            if (note.isPrivate || note.aiPrivate)
+                              const Padding(
+                                padding: EdgeInsets.only(right: 4),
+                                child: Icon(Icons.lock_outline, size: 14),
+                              ),
                             Expanded(
                               child: Text(
                                 note.title.isEmpty

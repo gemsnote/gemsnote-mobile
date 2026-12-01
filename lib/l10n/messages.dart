@@ -2218,4 +2218,30 @@ const messages = <String, (String, String)>{
     "Sending starts a clean conversation. You can continue with a reviewed summary instead.",
   ),
   "aiHandoffCarried": ("已接续确认的摘要", "Confirmed summary carried over"),
+  "setPrivate": ("设为私有", "Set private"),
+  "unsetPrivate": ("取消私有", "Remove private"),
+  "aiPrivateRead": (
+    "允许 AI 本次读取这篇私有笔记？每篇每次读取均需单独授权。",
+    "Allow AI to read this private note this time? Every read needs separate consent.",
+  ),
+  "aiPermissionAsk": ("每次询问", "Ask each time"),
+  "aiPermissionRead": ("授权只读", "Allow reads"),
+  "aiPermissionFull": ("完全授权", "Full access"),
+  "aiReadPermission": ("允许 AI 本次读取这篇笔记？", "Allow AI to read this note?"),
+  "aiClientReview": ("核对修改差异", "Review changes"),
+  "aiBefore": ("修改前", "Before"),
+  "aiAfter": ("修改后", "After"),
+  "aiClientHint": ("回车发送，Alt+回车换行", "Enter to send, Alt+Enter for a new line"),
+  "aiClientLocal": (
+    "AI 修改已保存在本地，稍后同步至服务端。",
+    "AI changes saved locally. Sync to upload them.",
+  ),
+  "aiClientNewConversation": (
+    "切换模型将开始新的对话，是否继续？",
+    "Switching models starts a new conversation. Continue?",
+  ),
+  "aiConfirmOperation": (
+    "允许 AI 执行以下操作？",
+    "Allow AI to perform this operation?",
+  ),
 };
