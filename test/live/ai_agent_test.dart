@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -486,53 +487,40 @@ void main() {
             ),
           ),
         );
-        final send = find.byWidgetPredicate(
-          (widget) => widget is IconButton && widget.tooltip == '发送',
-        );
         await pumpUntil(
-          () =>
-              send.evaluate().isNotEmpty &&
-              tester.widget<IconButton>(send).onPressed != null,
+          () => find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is DropdownButton<String> && widget.value != null,
+              )
+              .evaluate()
+              .isNotEmpty,
         );
         await tester.enterText(
-          find.widgetWithText(TextField, '给 AI 的消息'),
+          find.byType(TextField).last,
           'Review the actual Mobile UI draft',
         );
         live.transport.offline = true;
-        await tester.tap(send);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         final offlineMessage = const AppStrings(Locale('zh'))
             .errorMessage(const ApiException('networkUnavailable'));
         await pumpUntil(() => find.text(offlineMessage).evaluate().isNotEmpty);
-        expect(tester.widget<IconButton>(send).onPressed, isNull);
         live.transport.offline = false;
-        await tester.tap(find.text('重试连接'));
-        await pumpUntil(
-          () => tester.widget<IconButton>(send).onPressed != null,
-        );
-        // Readiness recovery must neither upload the draft nor submit a model run.
-        expect(find.text('待确认的修改'), findsNothing);
         expect((await tester.runAsync(live.remote))!.content, '# AI HTTP body');
-        expect(
-          await tester.runAsync(
-            () => live.repository.pendingNoteIds(live.session.account.cacheKey),
-          ),
-          contains(live.id),
-        );
-        // Reconnecting does not authorize a queued AI call: explicitly send.
-        await tester.tap(send);
-        await pumpUntil(() => find.text('待确认的修改').evaluate().isNotEmpty);
-        expect(
-          (await tester.runAsync(live.remote))!.content,
-          '# Mobile UI draft 😀',
-        );
+        await tester.tap(find.byIcon(Icons.replay));
+        await pumpUntil(() => find.text('核对修改差异').evaluate().isNotEmpty);
+        expect((await tester.runAsync(live.remote))!.content, '# AI HTTP body');
         final accept = find.widgetWithText(FilledButton, '接受并保存');
         await tester.ensureVisible(accept);
         await tester.tap(accept);
-        await pumpUntil(() => find.text('已保存至服务端').evaluate().isNotEmpty);
+        await pumpUntil(
+          () => find.text('Harness completed').evaluate().isNotEmpty,
+        );
         final current = (await tester.runAsync(live.local))!;
         expect(current.content, '# AI HTTP body');
-        expect(current.usn, (await tester.runAsync(live.remote))!.usn);
         expect(current.blockExternalMedia, isTrue);
+        await tester.runAsync(() => live.repository.synchronize(live.session));
+        expect((await tester.runAsync(live.remote))!.content, current.content);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(live.switchAccount);

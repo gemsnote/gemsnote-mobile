@@ -1,465 +1,162 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:gemsnote/core/api/api2_client.dart';
-import 'package:gemsnote/core/api/api_exception.dart';
 import 'package:gemsnote/domain/models/account.dart';
 import 'package:gemsnote/domain/models/note.dart';
+import 'package:gemsnote/domain/models/notebook.dart';
 import 'package:gemsnote/l10n/app_strings.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/services/ai_channel.dart';
+import 'package:gemsnote/services/ai_client_harness.dart';
 import 'package:gemsnote/ui/ai_assistant_page.dart';
-import 'package:gemsnote/ui/note_editor_page.dart';
 
 class AiUiRepository implements AuthRepository {
-  AiUiRepository(this.note, this.session);
-  final Note note;
-  final StoredSession session;
-  int approvals = 0, preparations = 0;
+  AiUiRepository({bool private = false})
+    : note = Note.fromJson({
+        'NoteId': id,
+        'UserId': 'owner',
+        'NotebookId': 'book',
+        'Title': 'Original',
+        'Content': 'original body',
+        'Tags': [],
+        'Usn': 7,
+        'IsMarkdown': true,
+        'IsPrivate': private,
+      });
+  static const id = '507f1f77bcf86cd799439011';
+  Note note;
+  int saves = 0;
   bool offline = false;
-  AiJson? run;
-  AiJson? scopeRequest;
-  bool? includeRequest;
-  final profile = '507f1f77bcf86cd799439014',
-      sessionId = '507f1f77bcf86cd799439015',
-      runId = '507f1f77bcf86cd799439016';
+  final paths = <String>[], payloads = <AiJson>[];
+  final session = StoredSession(
+    account: Account(
+      userId: 'owner',
+      server: Uri.parse('https://fixture.test'),
+      username: 'owner',
+      email: '',
+      logo: '',
+    ),
+    token: 'fixture',
+  );
   @override
-  Future<AiChannel> openAI(StoredSession ignored) async {
-    final api = Api2Client(
+  Future<AiChannel> openAI(StoredSession _) async => AiChannel(
+    api: Api2Client(
       httpClient: MockClient((r) async {
-        if (offline) throw http.ClientException("fixture offline");
-        Object response = {'Ok': true};
-        switch (r.url.path) {
-          case '/api2/ai/current-note':
-            expect(r.url.queryParameters['noteId'], note.noteId);
-            response = {
-              'Ok': true,
-              'contentDigest': 'a' * 64,
-              'Note': {
-                'noteId': note.noteId,
-                'usn': note.usn,
-                'content': note.content,
-                'markdown': note.isMarkdown,
+        paths.add(r.url.path);
+        if (offline) throw http.ClientException('offline');
+        Object result;
+        if (r.url.path == '/api2/ai/profiles') {
+          result = {
+            'Profiles': [
+              {
+                'id': '507f1f77bcf86cd799439014',
+                'label': 'Fixture',
+                'model': 'fixture',
+                'version': 1,
+                'default': true,
               },
-            };
-          case '/api2/ai/capabilities':
-            response = {
-              'Ok': true,
-              'AI': {
-                'Configured': true,
-                'Available': true,
-                'Tools': ['propose_note_transfer'],
-              },
-            };
-          case '/api2/ai/profiles':
-            response = {
-              'Ok': true,
-              'Profiles': [
-                {
-                  'id': profile,
-                  'label': 'Fixture',
-                  'model': 'fixture',
-                  'version': 1,
-                  'default': true,
-                  'baseUrl': 'https://model.example/v1',
-                },
-              ],
-            };
-          case '/api2/ai/sessions':
-            if (r.method == 'POST') {
-              scopeRequest = Map<String, Object?>.from(
-                jsonDecode(r.body)['scope'] as Map,
-              );
-            }
-            response = r.method == 'GET'
-                ? {
-                    'Sessions':
-                        run != null &&
-                            [
-                              'queued',
-                              'running',
-                              'awaiting_approval',
-                            ].contains(run!['status'])
-                        ? [
-                            {
-                              'id': sessionId,
-                              'profileId': profile,
-                              'profileVersion': 1,
-                              'activeRunId': runId,
-                              'scope': scopeRequest,
-                            },
-                          ]
-                        : [],
-                  }
-                : {
-                    'Session': {'id': sessionId},
-                  };
-          case '/api2/ai/notebooks':
-            response = {
-              'Ok': true,
-              'Items': [
-                {
-                  'id': '507f1f77bcf86cd799439013',
-                  'title': 'Authorized source',
-                  'parentId': '',
-                },
-              ],
-              'nextCursor': '',
-              'hasMore': false,
-            };
-          case '/api2/ai/shared-notes':
-            response = {
-              'Ok': true,
-              'Items': [
-                {
-                  'id': '507f1f77bcf86cd799439019',
-                  'title': 'Shared reference',
-                  'ownerId': '507f1f77bcf86cd799439020',
-                  'ownerName': 'Other author',
-                },
-              ],
-              'nextCursor': '',
-              'hasMore': false,
-            };
-          default:
-            if (r.url.path.endsWith('/runs')) {
-              if (r.method == 'GET') {
-                return http.Response(
-                  jsonEncode({
-                    'Runs': [run],
+            ],
+          };
+        } else {
+          expect(r.url.path, '/api2/ai/proxy');
+          expect(r.method, 'POST');
+          final payload = AiChannel.object(jsonDecode(r.body));
+          payloads.add(payload);
+          final step = (payload['messages'] as List)
+              .where((m) => m['role'] == 'tool')
+              .length;
+          final failed = (payload['messages'] as List)
+              .where((m) => m['role'] == 'tool')
+              .any((m) => jsonDecode(m['content'])['error'] != null);
+          final tool = step == 0
+              ? {
+                  'name': 'read_note',
+                  'arguments': jsonEncode({'noteId': id}),
+                }
+              : step == 1 && !failed
+              ? {
+                  'name': 'edit_note',
+                  'arguments': jsonEncode({
+                    'noteId': id,
+                    'oldText': 'original body',
+                    'newText': 'updated body',
                   }),
-                  200,
-                );
-              }
-              expect(jsonDecode(r.body)['usn'], 7);
-              includeRequest = jsonDecode(r.body)['includeContent'] == true;
-              run = {
-                'id': runId,
-                'noteId': note.noteId,
-                'sessionId': sessionId,
-                'status': 'queued',
-                'message': 'Improve',
-                'answer': '',
-                'snapshot': {
-                  'title': note.title,
-                  'content': note.content,
-                  'tags': note.tags,
-                  'usn': 7,
-                },
-                'proposalDigest': 'a' * 64,
-              };
-              response = {'Run': run};
-            } else if (r.url.path.endsWith('/events')) {
-              run = {
-                ...run!,
-                'status': 'awaiting_approval',
-                'answer': 'Review <img src=x>',
-                'proposalStatus': 'pending',
-                'proposal': {
-                  'title': 'AI title',
-                  'content': 'AI body',
-                  'tags': ['AI'],
-                },
-              };
-              return http.Response.bytes(
-                utf8.encode(
-                  'id: 1-0\nevent: delta\ndata: {"text":"Review <img src=x>"}\n\nevent: snapshot\ndata: ${jsonEncode(run)}\n\nevent: end\ndata: {}\n\n',
-                ),
-                200,
-                headers: {'content-type': 'text/event-stream'},
-              );
-            } else if (r.url.path.endsWith('/cancel') ||
-                r.url.path.endsWith('/reject')) {
-              run = {...run!, 'status': 'cancelled'};
-              response = {'Run': run};
-            }
+                }
+              : null;
+          result = {
+            'Result': {
+              'message': {
+                'role': 'assistant',
+                'content': tool == null ? 'Harness completed' : '',
+                if (tool != null)
+                  'tool_calls': [
+                    {'id': 'call$step', 'type': 'function', 'function': tool},
+                  ],
+              },
+            },
+          };
         }
         return http.Response(
-          jsonEncode(response),
+          jsonEncode(result),
           200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
+          headers: {'Content-Type': 'application/json'},
         );
       }),
-    );
-    return AiChannel(
-      api: api,
-      account: session.account,
-      token: session.token,
-      validate: () async {},
-      prepareNote: (_) async {
-        preparations++;
-        return note;
-      },
-      approveRun: (value) async {
-        if (offline) throw const ApiException('networkUnavailable');
-        approvals++;
-        return {
-          ...value,
-          'status': 'completed',
-          'proposalStatus': 'approved',
-          'resultUsn': 8,
-        };
-      },
-      onClose: () {},
-    );
-  }
-
+    ),
+    account: session.account,
+    token: session.token,
+    validate: () async {},
+    prepareNote: (_) async => throw StateError('old preparation must not run'),
+    approveRun: (_) async => throw StateError('old approval must not run'),
+    onClose: () {},
+  );
   @override
-  Future<Note?> searchableNote(String account, String id) async =>
-      id == note.noteId ? note : null;
+  Future<Note> clientAINote(StoredSession _, String id) async => note;
+  @override
+  Future<List<Notebook>> notebooks(String _) async => [
+    Notebook.fromJson({'NotebookId': 'book', 'Title': 'Book'}),
+  ];
+  @override
+  Future<List<Note>> noteSummaries(
+    String _, {
+    String? notebookId,
+    bool starredOnly = false,
+    bool trashOnly = false,
+  }) async => [note];
+  @override
+  Future<void> saveClientAI(StoredSession _, Note before, Note after) async {
+    expect(before.content, note.content);
+    saves++;
+    note = after;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+Future<void> pumpUntil(WidgetTester tester, bool Function() ready) async {
+  for (var i = 0; i < 50 && !ready(); i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect(ready(), true);
+}
+
 void main() {
-  testWidgets(
-    'offline disables sends and reconnect does not retry a paid run',
-    (tester) async {
-      tester.view.physicalSize = const Size(1000, 1600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final note = Note.fromJson({
-        'NoteId': '507f1f77bcf86cd799439011',
-        'UserId': 'owner',
-        'Title': 'Original',
-        'Content': 'Body',
-        'Tags': [],
-        'Usn': 7,
-        'IsMarkdown': true,
-      });
-      final session = StoredSession(
-        account: Account(
-          userId: 'owner',
-          server: Uri.parse('https://notes.example'),
-          username: 'owner',
-          email: '',
-          logo: '',
-        ),
-        token: 'fixture',
-      );
-      final repository = AiUiRepository(note, session);
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('en'),
-          localizationsDelegates: const [AppStrings.delegate],
-          home: AiAssistantPage(
-            repository: repository,
-            session: session,
-            note: note,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextField).last,
-        'Retain this message',
-      );
-      repository.offline = true;
-      await tester.tap(find.byIcon(Icons.send));
-      await tester.pumpAndSettle();
-      expect(repository.run, isNull);
-      expect(repository.preparations, 1);
-      expect(find.text('Retain this message'), findsOneWidget);
-      final sender = find.byWidgetPredicate(
-        (widget) => widget is IconButton && widget.tooltip == 'Send',
-      );
-      expect(tester.widget<IconButton>(sender).onPressed, isNull);
-      repository.offline = false;
-      await tester.tap(find.text('Retry connection'));
-      await tester.pumpAndSettle();
-      expect(tester.widget<IconButton>(sender).onPressed, isNotNull);
-      expect(repository.preparations, 1);
-      expect(repository.run, isNull);
-      expect(find.text('Retain this message'), findsOneWidget);
-      await tester.tap(sender);
-      await tester.pumpAndSettle();
-      expect(repository.preparations, 2);
-      expect(repository.run?['status'], 'awaiting_approval');
-      final approve = find.widgetWithText(FilledButton, 'Accept and save');
-      repository.offline = true;
-      await tester.scrollUntilVisible(
-        approve,
-        120,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.tap(approve);
-      await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(approve).onPressed, isNull);
-      expect(repository.approvals, 0);
-      repository.offline = false;
-      await tester.tap(find.text('Retry connection'));
-      await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(approve).onPressed, isNotNull);
-      expect(repository.approvals, 0);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-    },
-  );
-  testWidgets(
-    'selected source is explicit and disables whole-body authorization',
-    (tester) async {
-      final note = Note.fromJson({
-        'NoteId': '507f1f77bcf86cd799439011',
-        'UserId': 'owner',
-        'Title': 'Original',
-        'Content': 'a😀字b',
-        'Tags': [],
-        'Usn': 7,
-        'IsMarkdown': true,
-      });
-      final session = StoredSession(
-        account: Account(
-          userId: 'owner',
-          server: Uri.parse('https://notes.example'),
-          username: 'owner',
-          email: '',
-          logo: '',
-        ),
-        token: 'fixture',
-      );
-      final repository = AiUiRepository(note, session);
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('en'),
-          localizationsDelegates: const [AppStrings.delegate],
-          home: AiAssistantPage(
-            repository: repository,
-            session: session,
-            note: note,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Select a source passage'));
-      await tester.pumpAndSettle();
-      expect(
-        find.byType(AlertDialog),
-        findsOneWidget,
-        reason: tester
-            .widgetList<Text>(find.byType(Text))
-            .map((t) => t.data)
-            .join('\n'),
-      );
-      final field = tester.widget<TextField>(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(TextField),
-        ),
-      );
-      field.controller!.selection = const TextSelection(
-        baseOffset: 1,
-        extentOffset: 4,
-      );
-      await tester.pump();
-      await tester.tap(find.text('Use this passage'));
-      await tester.pumpAndSettle();
-      final whole = tester.widget<CheckboxListTile>(
-        find.widgetWithText(CheckboxListTile, 'Include current note content'),
-      );
-      expect(whole.onChanged, isNull);
-      expect(whole.value, isFalse);
-      await tester.enterText(
-        find.byType(TextField).last,
-        'Improve selected passage',
-      );
-      await tester.tap(find.byIcon(Icons.send));
-      await tester.pumpAndSettle();
-      expect(repository.scopeRequest?['selection'], {
-        'usn': 7,
-        'contentDigest': 'a' * 64,
-        'start': 1,
-        'end': 3,
-        'mode': 'reference',
-      });
-      expect(repository.includeRequest, isFalse);
-      expect(repository.preparations, 2);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-    },
-  );
-  testWidgets('transfer confirmation shows the target and reader changes', (
-    tester,
-  ) async {
-    final note = Note.fromJson({
-      'NoteId': '507f1f77bcf86cd799439011',
-      'UserId': 'owner',
-      'Title': 'Original',
-      'Content': 'Body',
-      'Tags': [],
-      'Usn': 7,
-      'IsMarkdown': true,
-    });
-    final session = StoredSession(
-      account: Account(
-        userId: 'owner',
-        server: Uri.parse('https://notes.example'),
-        username: 'owner',
-        email: '',
-        logo: '',
-      ),
-      token: 'fixture',
-    );
-    final repository = AiUiRepository(note, session);
-    repository.scopeRequest = {
-      'notebookIds': ['507f1f77bcf86cd799439013'],
-      'includeContent': false,
-      'allowTransfers': true,
-    };
-    repository.run = {
-      'id': repository.runId,
-      'sessionId': repository.sessionId,
-      'noteId': note.noteId,
-      'status': 'awaiting_approval',
-      'proposalStatus': 'pending',
-      'proposalDigest': 'a' * 64,
-      'message': 'Copy this note',
-      'snapshot': {
-        'title': note.title,
-        'content': note.content,
-        'tags': [],
-        'usn': 7,
-      },
-      'proposal': {
-        'title': '',
-        'content': '',
-        'tags': null,
-        'transfer': {
-          'operation': 'copy',
-          'source': {
-            'noteId': note.noteId,
-            'title': note.title,
-            'markdown': true,
-          },
-          'sourceNotebook': {'title': 'Source book'},
-          'targetNotebook': {'title': 'Target book'},
-          'totalBytes': 12,
-          'attachments': [
-            {'title': 'Report', 'size': 12},
-          ],
-          'access': {
-            'before': [
-              {'userId': 'alice', 'username': 'Alice'},
-            ],
-            'after': [
-              {'userId': 'bob', 'username': 'Bob'},
-            ],
-          },
-        },
-      },
-    };
+  Future<AiUiRepository> open(
+    WidgetTester tester, {
+    bool private = false,
+  }) async {
+    final repo = AiUiRepository(private: private);
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('zh'),
@@ -471,336 +168,152 @@ void main() {
           GlobalCupertinoLocalizations.delegate,
         ],
         home: AiAssistantPage(
-          repository: repository,
-          session: session,
-          note: note,
+          repository: repo,
+          session: repo.session,
+          note: repo.note,
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('待确认的复制'), findsOneWidget);
-    expect(find.text('目标笔记本：Target book'), findsOneWidget);
-    expect(find.textContaining('Alice'), findsOneWidget);
-    expect(find.textContaining('Bob'), findsOneWidget);
-    expect(repository.approvals, 0);
-    final approve = find.widgetWithText(FilledButton, '确认复制');
-    await tester.scrollUntilVisible(
-      approve,
-      150,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(approve);
-    await tester.pumpAndSettle();
-    expect(repository.approvals, 1);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
-  testWidgets(
-    'mobile AI requires explicit approval and displays model output as text',
-    (tester) async {
-      final note = Note.fromJson({
-        'NoteId': '507f1f77bcf86cd799439011',
-        'UserId': 'owner',
-        'Title': 'Original',
-        'Content': 'Body',
-        'Tags': [],
-        'Usn': 7,
-        'IsMarkdown': true,
-      });
-      final session = StoredSession(
-        account: Account(
-          userId: 'owner',
-          server: Uri.parse('https://notes.example/'),
-          username: 'owner',
-          email: '',
-          logo: '',
-        ),
-        token: 'fixture',
-      );
-      final repository = AiUiRepository(note, session);
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('zh'),
-          supportedLocales: const [Locale('zh'), Locale('en')],
-          localizationsDelegates: const [
-            AppStrings.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          home: AiAssistantPage(
-            repository: repository,
-            session: session,
-            note: note,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('其他笔记本授权（0/10）'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Authorized source'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Shared reference · Other author'));
-      await tester.tap(find.text('Shared reference · Other author'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('允许发送所选笔记本和共享笔记的正文'));
-      await tester.tap(find.text('确认'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Improve');
-      await tester.tap(find.byTooltip('发送'));
-      await tester.pumpAndSettle();
-      expect(find.text('待确认的修改'), findsOneWidget);
-      expect(repository.preparations, 1);
-      expect(repository.scopeRequest, {
-        'notebookIds': ['507f1f77bcf86cd799439013'],
-        'sharedNoteIds': ['507f1f77bcf86cd799439019'],
-        'includeContent': true,
-      });
-      expect(repository.approvals, 0);
-      expect(find.text('Review <img src=x>'), findsOneWidget);
-      final approveButton = find.ancestor(
-        of: find.text('接受并保存'),
-        matching: find.byType(FilledButton),
-      );
-      await tester.scrollUntilVisible(
-        approveButton,
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(approveButton);
-      await tester.pumpAndSettle();
-      expect(repository.approvals, 1);
-      expect(find.text('已保存至服务端'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-    },
-  );
-  for (final initialOffline in [false, true]) {
-    testWidgets(
-      'active task restores without a new request (initial offline: $initialOffline)',
-      (tester) async {
-        final note = Note.fromJson({
-          'NoteId': '507f1f77bcf86cd799439011',
-          'UserId': 'owner',
-          'Title': 'Original',
-          'Content': 'Body',
-          'Tags': [],
-          'Usn': 7,
-          'IsMarkdown': true,
-        });
-        final session = StoredSession(
-          account: Account(
-            userId: 'owner',
-            server: Uri.parse('https://notes.example'),
-            username: 'owner',
-            email: '',
-            logo: '',
-          ),
-          token: 'fixture',
-        );
-        final repository = AiUiRepository(note, session);
-        repository.offline = initialOffline;
-        repository.scopeRequest = {
-          'notebookIds': ['507f1f77bcf86cd799439013'],
-          'sharedNoteIds': ['507f1f77bcf86cd799439019'],
-          'includeContent': true,
-          'selection': {
-            'usn': 7,
-            'contentDigest': 'a' * 64,
-            'start': 0,
-            'end': 4,
-            'mode': 'reference',
-          },
-        };
-        repository.run = {
-          'id': repository.runId,
-          'sessionId': repository.sessionId,
-          'noteId': note.noteId,
-          'status': 'awaiting_approval',
-          'proposalStatus': 'pending',
-          'message': 'Restored scoped request',
-          'answer': 'Existing draft',
-          'snapshot': {
-            'title': 'Original',
-            'content': 'Body',
-            'tags': [],
-            'usn': 7,
-          },
-          'proposal': {
-            'title': 'Draft title',
-            'content': 'Draft body',
-            'tags': [],
-          },
-          'proposalDigest': 'a' * 64,
-        };
-        await tester.pumpWidget(
-          MaterialApp(
-            locale: const Locale('zh'),
-            supportedLocales: const [Locale('zh'), Locale('en')],
-            localizationsDelegates: const [
-              AppStrings.delegate,
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            home: AiAssistantPage(
-              repository: repository,
-              session: session,
-              note: note,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        if (initialOffline) {
-          expect(find.text('Restored scoped request'), findsNothing);
-          repository.offline = false;
-          await tester.tap(find.text('重试连接'));
-          await tester.pumpAndSettle();
-        }
-        expect(find.text('Restored scoped request'), findsOneWidget);
-        expect(find.text('待确认的修改'), findsOneWidget);
-        expect(find.text('额外授权：2 项，允许正文'), findsOneWidget);
-        expect(find.text('共享上下文：1 篇，仅只读参考'), findsOneWidget);
-        expect(find.text('选区仅作参考'), findsOneWidget);
-        expect(
-          tester
-              .widget<CheckboxListTile>(
-                find.widgetWithText(CheckboxListTile, '包含当前笔记正文'),
-              )
-              .value,
-          isFalse,
-        );
-        expect(find.byTooltip('其他笔记本授权（2/10）'), findsOneWidget);
-        expect(repository.preparations, 0);
-        expect(repository.approvals, 0);
-        await tester.pumpWidget(const SizedBox());
-        await tester.pumpAndSettle();
-      },
-    );
+    return repo;
   }
+
+  Future<void> send(WidgetTester tester, String text) async {
+    await tester.enterText(find.byType(TextField).last, text);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+  }
+
   testWidgets(
-    'rich proposal shows literal structured changes and preserves format',
+    'new layout has models and authorization below input, no legacy controls',
     (tester) async {
-      tester.view.physicalSize = const Size(1100, 1900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final note = Note.fromJson({
-        'NoteId': '507f1f77bcf86cd799439011',
-        'UserId': 'owner',
-        'Title': 'Rich title',
-        'Content': "<p class='keep'>Original rich text</p>",
-        'Tags': [],
-        'Usn': 7,
-        'IsMarkdown': false,
-      });
-      final session = StoredSession(
-        account: Account(
-          userId: 'owner',
-          server: Uri.parse('https://notes.example'),
-          username: 'owner',
-          email: '',
-          logo: '',
-        ),
-        token: 'fixture',
+      final repo = await open(tester);
+      expect(find.byIcon(Icons.send), findsNothing);
+      expect(find.text('包含当前笔记正文'), findsNothing);
+      expect(find.text('选择正文片段'), findsNothing);
+      expect(find.text('其他笔记本授权范围'), findsNothing);
+      expect(find.byType(DropdownButton<AiAuthorization>), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(DropdownButton<AiAuthorization>)).dy,
+        greaterThan(tester.getTopLeft(find.byType(TextField)).dy),
       );
-      final repository = AiUiRepository(note, session);
-      repository.run = {
-        'id': repository.runId,
-        'sessionId': repository.sessionId,
-        'noteId': note.noteId,
-        'status': 'awaiting_approval',
-        'proposalStatus': 'pending',
-        'proposalDigest': 'a' * 64,
-        'message': 'Review rich text',
-        'answer': 'Structured proposal',
-        'snapshot': {
-          'title': note.title,
-          'content': note.content,
-          'tags': [],
-          'usn': 7,
-        },
-        'proposal': {
-          'title': note.title,
-          'content': "<p class='keep'>Reviewed &lt;literal&gt;</p><p>Appended paragraph</p>",
-          'tags': [],
-          'richTextChanges': [
-            {
-              'operation': 'replaceText',
-              'nodeId': "rt_${'a' * 24}",
-              'before': 'Original rich text',
-              'after': 'Reviewed <literal>',
-            },
-            {
-              'operation': 'appendBlock',
-              'nodeId': "rt_${'b' * 24}",
-              'kind': 'paragraph',
-              'before': '',
-              'after': 'Appended paragraph',
-            },
-          ],
-        },
-      };
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('zh'),
-          supportedLocales: const [Locale('zh'), Locale('en')],
-          localizationsDelegates: const [
-            AppStrings.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          home: AiAssistantPage(
-            repository: repository,
-            session: session,
-            note: note,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('待确认的修改'), findsOneWidget);
-      expect(find.text('Original rich text'), findsOneWidget);
-      expect(find.text('Reviewed <literal>'), findsOneWidget);
-      expect(find.text('Appended paragraph'), findsOneWidget);
-      expect(find.text(note.content), findsNothing);
-      expect(repository.approvals, 0);
-      await tester.ensureVisible(find.text('接受并保存'));
-      await tester.tap(find.text('接受并保存'));
-      await tester.pumpAndSettle();
-      expect(repository.approvals, 1);
-      expect(note.isMarkdown, isFalse);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      expect(repo.payloads, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
-  testWidgets('editor flushes pending text before opening AI', (tester) async {
-    final calls = <String>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: NoteEditorPage(
-          note: Note.fromJson({
-            'NoteId': 'note',
-            'Title': 'Title',
-            'Content': 'Old',
-            'IsMarkdown': true,
-          }),
-          saveText: (title, content) async {
-            calls.add('save:$content');
-          },
-          onAI: (note) async {
-            calls.add('ai:${note.content}');
-            return false;
-          },
-        ),
-      ),
+  testWidgets('Android keyboard send action starts the client harness', (
+    tester,
+  ) async {
+    final repo = await open(tester);
+    await tester.enterText(find.byType(TextField).last, 'Improve');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await pumpUntil(tester, () => find.text('核对修改差异').evaluate().isNotEmpty);
+    expect(repo.payloads, isNotEmpty);
+    expect(repo.saves, 0);
+    await tester.tap(find.text('拒绝'));
+    await pumpUntil(
+      tester,
+      () => find.text('Harness completed').evaluate().isNotEmpty,
     );
-    await tester.enterText(find.byType(TextField).last, 'Fresh unsaved text');
-    await tester.tap(find.byTooltip('AI 助手'));
-    await tester.pumpAndSettle();
-    expect(calls, ['save:Fresh unsaved text', 'ai:Fresh unsaved text']);
-    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets(
+    'Enter runs local tools and saves only after reviewing differences',
+    (tester) async {
+      final repo = await open(tester);
+      await send(tester, 'Improve');
+      await pumpUntil(tester, () => find.text('核对修改差异').evaluate().isNotEmpty);
+      expect(repo.saves, 0);
+      expect(find.textContaining('updated body'), findsOneWidget);
+      await tester.tap(find.text('接受并保存'));
+      await pumpUntil(
+        tester,
+        () => find.text('Harness completed').evaluate().isNotEmpty,
+      );
+      expect(repo.saves, 1);
+      expect(repo.note.content, 'updated body');
+      expect(repo.note.blockExternalMedia, true);
+      expect(
+        repo.paths.any((p) => p.contains('/sessions') || p.contains('/runs')),
+        false,
+      );
+      expect(find.byIcon(Icons.replay), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets('Alt Enter inserts a newline without sending to the model', (
+    tester,
+  ) async {
+    final repo = await open(tester);
+    await tester.enterText(find.byType(TextField).last, 'First line');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      'First line\n',
+    );
+    expect(repo.payloads, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('private reads still ask separately under full authorization', (
+    tester,
+  ) async {
+    final repo = await open(tester, private: true);
+    await tester.tap(find.byType(DropdownButton<AiAuthorization>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完全授权').last);
+    await tester.pumpAndSettle();
+    await send(tester, 'Improve private note');
+    for (var i = 0; i < 2; i++) {
+      await pumpUntil(
+        tester,
+        () => find.textContaining('每篇每次读取均需单独授权').evaluate().isNotEmpty,
+      );
+      expect(repo.saves, 0);
+      await tester.tap(find.text('确定'));
+      await tester.pump();
+    }
+    await pumpUntil(
+      tester,
+      () => find.text('Harness completed').evaluate().isNotEmpty,
+    );
+    expect(repo.saves, 1);
+    expect(find.textContaining('修改前'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('denying private read never sends its body to the proxy', (
+    tester,
+  ) async {
+    final repo = await open(tester, private: true);
+    await send(tester, 'Improve');
+    await pumpUntil(
+      tester,
+      () => find.textContaining('每篇每次读取均需单独授权').evaluate().isNotEmpty,
+    );
+    await tester.tap(find.text('取消'));
+    await pumpUntil(
+      tester,
+      () => find.text('Harness completed').evaluate().isNotEmpty,
+    );
+    expect(repo.saves, 0);
+    expect(jsonEncode(repo.payloads), isNot(contains('original body')));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets(
+    'connection failure keeps the sent message for editing and resending',
+    (tester) async {
+      final repo = await open(tester);
+      repo.offline = true;
+      await send(tester, 'Keep this prompt');
+      await pumpUntil(
+        tester,
+        () => find.byIcon(Icons.replay).evaluate().isNotEmpty,
+      );
+      expect(find.text('Keep this prompt'), findsOneWidget);
+      expect(repo.saves, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

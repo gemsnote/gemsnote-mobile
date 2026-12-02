@@ -1,4 +1,3 @@
-import 'ai_client_assistant_page.dart';
 import '../core/async/cancellation.dart';
 import 'note_sharing_dialog.dart';
 import 'shared_by_me_page.dart';
@@ -1265,17 +1264,11 @@ class _WorkspacePageState extends State<WorkspacePage>
               : () async =>
                     await Navigator.of(readerContext).push<bool>(
                       MaterialPageRoute(
-                        builder: (_) => (note.isPrivate || note.aiPrivate)
-                            ? AiClientAssistantPage(
-                                repository: widget.repository,
-                                session: widget.session,
-                                note: note,
-                              )
-                            : AiAssistantPage(
-                                repository: widget.repository,
-                                session: widget.session,
-                                note: note,
-                              ),
+                        builder: (_) => AiAssistantPage(
+                          repository: widget.repository,
+                          session: widget.session,
+                          note: note,
+                        ),
                       ),
                     ) ??
                     false,
@@ -1516,17 +1509,11 @@ class _WorkspacePageState extends State<WorkspacePage>
               : (source) async =>
                     await Navigator.of(context).push<bool>(
                       MaterialPageRoute(
-                        builder: (_) => (source.isPrivate || source.aiPrivate)
-                            ? AiClientAssistantPage(
-                                repository: widget.repository,
-                                session: widget.session,
-                                note: source,
-                              )
-                            : AiAssistantPage(
-                                repository: widget.repository,
-                                session: widget.session,
-                                note: source,
-                              ),
+                        builder: (_) => AiAssistantPage(
+                          repository: widget.repository,
+                          session: widget.session,
+                          note: source,
+                        ),
                       ),
                     ) ??
                     false,
