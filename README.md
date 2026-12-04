@@ -1,6 +1,6 @@
 # Gemsnote Mobile
 
-珠玑笔记移动客户端，使用 Flutter 重构，同时支持 Android 和 iOS。客户端只使用 Gemsnote API2，当前版本为 2.0.0，并要求服务端 API2 至少为 1.1.0；
+珠玑笔记移动客户端，使用 Flutter 重构，同时支持 Android 和 iOS。客户端只使用 Gemsnote API2，当前版本为 2.0.0，并要求服务端 API2 至少为 2.0.0；
 首次登录会从服务端建立新的 SQLite 离线缓存，不迁移旧 Android 客户端的本地数据库。
 
 移动端主体迁移已完成，笔记本删除和全局标签管理已接入 API2；在线历史正文与附件恢复已接入新的服务端快照合同：

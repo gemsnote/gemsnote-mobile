@@ -100,7 +100,7 @@ void main() {
                   'User': {'UserId': 'u', 'Username': 'renamed'},
                   'Server': {
                     'Name': 'gemsnote',
-                    'Version': '1.1.0',
+                    'Version': '2.0.0',
                     'MinVersion': '',
                   },
                 }),

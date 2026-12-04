@@ -46,7 +46,7 @@ class Api2Client {
     this.noteContentTimeout = const Duration(minutes: 5),
   }) : _http = httpClient ?? http.Client();
 
-  static const requiredApiVersion = '1.1.0';
+  static const requiredApiVersion = '2.0.0';
   static const syncNotePageSize = 20;
   static const syncMetadataPageSize = 500;
 

@@ -1,6 +1,6 @@
 # AI 助手（开发中）
 
-Mobile 与 Web/Desktop 统一使用客户端 Agent，通过 `POST /api2/ai/proxy` 调用服务端模型代理。模型密钥只在服务端保存；AI 需要联网，笔记读写使用当前账号的本地 SQLite 缓存，接受修改后标记 dirty，经正常同步上传。应用版本为 2.0.0，所需 API2 版本仍为 1.1.0。
+Mobile 与 Web/Desktop 统一使用客户端 Agent，通过 `POST /api2/ai/proxy` 调用服务端模型代理。模型密钥只在服务端保存；AI 需要联网，笔记读写使用当前账号的本地 SQLite 缓存，接受修改后标记 dirty，经正常同步上传。应用版本为 2.0.0，所需 API2 版本为 2.0.0。
 
 ## 小屏界面
 

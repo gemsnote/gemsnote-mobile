@@ -105,8 +105,8 @@ build_android() {
   fi
   # --no-pub also skips regenerating release registrants in the pinned Flutter.
   # A previous pub get/test includes dev-only plugins such as integration_test.
-  "$flutter_bin" build apk --release
-  "$flutter_bin" build appbundle --release
+  "$flutter_bin" build apk --release --build-name "$version" --build-number "$build_number"
+  "$flutter_bin" build appbundle --release --build-name "$version" --build-number "$build_number"
   mkdir -p -- "$release_dir"
   source="build/app/outputs/flutter-apk/app-release.apk"
   destination="$release_dir/gemsnote-$version-android.apk"
@@ -151,7 +151,7 @@ build_ios() {
     exit 1
   fi
   find_xcode
-  ipa_args=(build ipa --release)
+  ipa_args=(build ipa --release --build-name "$version" --build-number "$build_number")
   if [[ -n "${IOS_EXPORT_OPTIONS_PLIST:-}" ]]; then
     if [[ ! -f "$IOS_EXPORT_OPTIONS_PLIST" ]]; then
       echo "Export options plist does not exist: $IOS_EXPORT_OPTIONS_PLIST" >&2

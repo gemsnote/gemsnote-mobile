@@ -86,8 +86,17 @@ jobs:
       - name: Build signed release APK and AAB
         run: |
           # Flutter must regenerate release registrants without dev-only plugins.
-          flutter build apk --release
-          flutter build appbundle --release
+          build_number=$(sed -n 's/^version: [0-9]*\.[0-9]*\.[0-9]*+\([0-9][0-9]*\)$/\1/p' pubspec.yaml)
+          [[ -n "$build_number" ]] || { echo 'Missing Android build number'; exit 1; }
+          flutter build apk --release --build-name "$RELEASE_VERSION" --build-number "$build_number"
+          flutter build appbundle --release --build-name "$RELEASE_VERSION" --build-number "$build_number"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          aapt=$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          [[ -x "$aapt" ]] || { echo 'Android aapt not found for package version verification'; exit 1; }
+          badging=$("$aapt" dump badging build/app/outputs/flutter-apk/app-release.apk)
+          actual_version=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+          actual_build=$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$badging")
+          [[ "$actual_version" == "$RELEASE_VERSION" && "$actual_build" == "$build_number" ]] || { echo "APK version mismatch: $actual_version+$actual_build"; exit 1; }
           mkdir -p release
           cp build/app/outputs/flutter-apk/app-release.apk "release/gemsnote-$RELEASE_VERSION-android.apk"
           cp build/app/outputs/bundle/release/app-release.aab "release/gemsnote-$RELEASE_VERSION-android.aab"
