@@ -43,6 +43,7 @@ class AiChannel extends ChangeNotifier {
   final VoidCallback onClose;
   final _lifetime = Cancellation();
   final _runs = <String>{};
+  final _mcpCalls = <String>{};
   Timer? _monitor;
   bool _closed = false, _checking = false;
   bool get closed => _closed;
@@ -71,6 +72,12 @@ class AiChannel extends ChangeNotifier {
     Map<String, String> query = const {},
   }) async {
     await check();
+    final mcpId = path == '/api2/mcp/calls' && method == 'POST'
+        ? (body?['id'] as String?)
+        : null;
+    if (mcpId != null && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(mcpId)) {
+      _mcpCalls.add(mcpId);
+    }
     final result = await _lifetime.run(
       () => api.aiRequest(
         server: account.server,
@@ -81,6 +88,7 @@ class AiChannel extends ChangeNotifier {
         query: query,
       ),
     );
+    if (mcpId != null) _mcpCalls.remove(mcpId);
     _track(result['Run']);
     for (final row in (result['Runs'] as List? ?? const [])) {
       _track(row);
@@ -132,6 +140,30 @@ class AiChannel extends ChangeNotifier {
   void _cancelRemote() {
     final ids = List<String>.of(_runs);
     _runs.clear();
+    final mcpIds = List<String>.of(_mcpCalls);
+    _mcpCalls.clear();
+    for (final id in mcpIds) {
+      unawaited(() async {
+        final cleanup = Cancellation();
+        try {
+          await cleanup
+              .run(
+                () => api.aiRequest(
+                  server: account.server,
+                  token: token,
+                  path: '/api2/mcp/calls/$id/cancel',
+                  method: 'POST',
+                  body: const {},
+                ),
+              )
+              .timeout(const Duration(seconds: 3));
+        } on Object {
+          /* Cancellation never delays local logout. */
+        } finally {
+          cleanup.cancel();
+        }
+      }());
+    }
     for (final id in ids) {
       unawaited(() async {
         final cancellation = Cancellation();

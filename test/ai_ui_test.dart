@@ -51,7 +51,12 @@ class AiUiRepository implements AuthRepository {
         paths.add(r.url.path);
         if (offline) throw http.ClientException('offline');
         Object result;
-        if (r.url.path == '/api2/ai/profiles') {
+        if (r.url.path == '/api2/ai/capabilities') {
+          result = {
+            'AI': {'Configured': true},
+            'MCP': {'Configured': false},
+          };
+        } else if (r.url.path == '/api2/ai/profiles') {
           result = {
             'Profiles': [
               {

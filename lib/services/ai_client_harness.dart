@@ -7,6 +7,7 @@ import '../domain/models/note.dart';
 import '../domain/models/notebook.dart';
 import '../domain/models/notebook_tree.dart';
 import 'ai_channel.dart';
+import 'mcp_client.dart';
 
 enum AiAuthorization { ask, read, full }
 
@@ -28,7 +29,9 @@ class AiClientHarness {
     required this.create,
     required this.share,
     required this.confirmOperation,
+    this.mcp,
   });
+  final McpClient? mcp;
   final String currentId;
   final Future<AiJson> Function(AiJson) request;
   final Future<Note> Function(String) loadNote;
@@ -153,6 +156,7 @@ class AiClientHarness {
 
   Future<void> run(String prompt, AiJson profile) async {
     await check();
+    mcp?.beginTurn();
     for (final id in _references) {
       final note = await loadNote(id);
       if ((note.isPrivate || note.aiPrivate) && !await authorize(note, true)) {
@@ -176,7 +180,10 @@ class AiClientHarness {
         'profileVersion': profile['version'],
         'conversationId': conversationId,
         'messages': messages,
-        'tools': tools,
+        'tools': [
+          ...tools,
+          if (mcp?.selected.isNotEmpty ?? false) ...McpClient.definitions,
+        ],
       });
       await check();
       final reply = AiChannel.object(
@@ -218,6 +225,20 @@ class AiClientHarness {
 
   Future<Object> execute(String name, AiJson args) async {
     await check();
+    if (name.startsWith('mcp_')) {
+      if (mcp == null) throw const ApiException('mcpUnavailable');
+      final sources = <String>[];
+      for (final id in _references) {
+        final note = await loadNote(id);
+        if (note.isPrivate || note.aiPrivate) sources.add(id);
+      }
+      return mcp!.execute(
+        name,
+        args,
+        ask: mode() == AiAuthorization.ask,
+        privateSources: sources,
+      );
+    }
     if (name == 'create_note') {
       final notebook = args['notebookId'],
           title = args['title'],

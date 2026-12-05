@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import '../core/api/api_exception.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,6 +10,7 @@ import '../domain/models/note.dart';
 import '../l10n/app_strings.dart';
 import '../repositories/auth_repository.dart';
 import '../services/ai_channel.dart';
+import '../services/mcp_client.dart';
 import '../services/ai_client_harness.dart';
 import 'ai_profiles_page.dart';
 
@@ -25,7 +30,17 @@ class AiAssistantPage extends StatefulWidget {
   State<AiAssistantPage> createState() => _AiAssistantPageState();
 }
 
-class _AiAssistantPageState extends State<AiAssistantPage> {
+class _AiAssistantPageState extends State<AiAssistantPage>
+    with WidgetsBindingObserver {
+  McpClient? _mcp;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _stop();
+    }
+  }
+
   final _input = TextEditingController();
   final _rows = <({bool user, String text})>[];
   AiChannel? _channel;
@@ -40,6 +55,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
@@ -53,6 +69,31 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       _channel?.dispose();
       _channel = channel;
       final result = await channel.request('/api2/ai/profiles');
+      final capabilities = await channel.request('/api2/ai/capabilities');
+      if ((capabilities['MCP'] as Map?)?['Configured'] == true) {
+        final mcp = McpClient(
+          channel: channel,
+          persist: (value) => widget.repository.writeMCPPending(
+            widget.session,
+            widget.note.noteId,
+            value,
+          ),
+          confirm: _confirmMCP,
+          notify: (text) {
+            if (mounted) {
+              setState(() => _rows.add((user: false, text: 'MCP · $text')));
+            }
+          },
+        );
+        mcp.restore(
+          await widget.repository.readMCPPending(
+            widget.session,
+            widget.note.noteId,
+          ),
+        );
+        await mcp.load();
+        _mcp = mcp;
+      }
       if (!mounted) return;
       setState(() {
         _profiles = (result['Profiles'] as List? ?? [])
@@ -101,6 +142,134 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       ),
     );
     return result == true && mounted && _run?.cancelled != true;
+  }
+
+  Future<bool> _confirmMCP(AiJson details) => _confirm(
+    tr(context, 'mcpConfirm'),
+    SingleChildScrollView(
+      child: SelectableText(
+        '${tr(context, details['identity'] == 'public' ? 'mcpSharedIdentity' : 'mcpPersonalIdentity')}\n'
+        '${details['privateNoteId'] != null ? tr(context, 'mcpPrivateOutbound') : ''}\n'
+        '${const JsonEncoder.withIndent('  ').convert(details)}',
+        style: const TextStyle(fontSize: 12),
+      ),
+    ),
+  );
+  Future<void> _recoverMCP({bool acknowledge = false}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    _run = Cancellation();
+    try {
+      if (_channel?.closed == true) await _load();
+      if (!mounted) return;
+      if (acknowledge) {
+        if (!await _confirm(
+          tr(context, 'mcpChecked'),
+          Text(tr(context, 'mcpUnknownHelp')),
+        )) {
+          return;
+        }
+        await _mcp!.acknowledge();
+      } else {
+        final result = await _mcp!.recover();
+        if (mounted) {
+          setState(
+            () =>
+                _rows.add((user: false, text: 'MCP · ${result['text'] ?? ''}')),
+          );
+        }
+      }
+      _harness = null; // Never replay the interrupted model/tool round.
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _selectMCP() async {
+    final mcp = _mcp!;
+    var offset = 0, total = 1;
+    final directory = <AiJson>[];
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * .7,
+            child: ListView(
+              children: [
+                ListTile(
+                  title: Text(tr(ctx, 'mcpServices')),
+                  trailing: IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+                for (final row in mcp.services.where(
+                  (r) => r['enabled'] == true,
+                ))
+                  CheckboxListTile(
+                    title: Text('${AiChannel.object(row['service'])['name']}'),
+                    value: !mcp.disabledServices.contains(
+                      '${AiChannel.object(row['service'])['id']}',
+                    ),
+                    onChanged: (value) => refresh(() {
+                      final id = '${AiChannel.object(row['service'])['id']}';
+                      if (value == true) {
+                        mcp.disabledServices.remove(id);
+                      } else {
+                        mcp.disabledServices.add(id);
+                      }
+                    }),
+                  ),
+                for (final tool in directory)
+                  CheckboxListTile(
+                    title: Text('${tool['serviceName']} · ${tool['name']}'),
+                    value: !mcp.disabledTools.contains(
+                      '${tool['serviceId']}:${tool['name']}',
+                    ),
+                    onChanged: (value) => refresh(() {
+                      final key = '${tool['serviceId']}:${tool['name']}';
+                      if (value == true) {
+                        mcp.disabledTools.remove(key);
+                      } else {
+                        mcp.disabledTools.add(key);
+                      }
+                    }),
+                  ),
+                if (offset < total)
+                  TextButton(
+                    onPressed: () async {
+                      try {
+                        final result = await mcp.discover(
+                          '',
+                          offset,
+                          forSelection: true,
+                        );
+                        if (!ctx.mounted) return;
+                        refresh(() {
+                          directory.addAll(
+                            (result['tools'] as List).map(AiChannel.object),
+                          );
+                          offset = result['nextOffset'] as int;
+                          total = result['total'] as int;
+                        });
+                      } on Object catch (e) {
+                        if (mounted) setState(() => _error = e);
+                      }
+                    },
+                    child: Text(tr(ctx, 'mcpMore')),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<bool> _authorize(Note note, bool private) => _confirm(
@@ -152,6 +321,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   AiClientHarness _createHarness() => AiClientHarness(
     currentId: widget.note.noteId,
+    mcp: _mcp,
     request: (body) =>
         _channel!.request('/api2/ai/proxy', method: 'POST', body: body),
     loadNote: (id) => widget.repository.clientAINote(widget.session, id),
@@ -210,6 +380,10 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     if (_busy || _loading || _input.text.trim().isEmpty || _selected == null) {
       return;
     }
+    if (_mcp?.pending != null) {
+      setState(() => _error = const ApiException('mcpResultUnknown'));
+      return;
+    }
     final prompt = _input.text.trim();
     setState(() {
       _busy = true;
@@ -251,6 +425,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   @override
   void dispose() {
     _stop();
+    WidgetsBinding.instance.removeObserver(this);
     _channel?.dispose();
     _input.dispose();
     super.dispose();
@@ -324,7 +499,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                           iconSize: 15,
                           visualDensity: VisualDensity.compact,
                           tooltip: AppStrings.of(context).label('编辑'),
-                          onPressed: _busy
+                          onPressed: _busy || _mcp?.pending != null
                               ? null
                               : () {
                                   setState(() => _editingRow = index);
@@ -353,6 +528,22 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
             ),
           ),
           const Divider(height: 1),
+          if (_mcp?.pending != null)
+            Wrap(
+              children: [
+                Text(tr(context, 'mcpResultUnknown')),
+                TextButton(
+                  onPressed: _busy ? null : () => _recoverMCP(),
+                  child: Text(tr(context, 'mcpRecover')),
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _recoverMCP(acknowledge: true),
+                  child: Text(tr(context, 'mcpChecked')),
+                ),
+              ],
+            ),
           if (_busy)
             Row(
               children: [
@@ -426,6 +617,14 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                     onChanged: _busy
                         ? null
                         : (id) async {
+                            if (_mcp?.pending != null) {
+                              setState(
+                                () => _error = const ApiException(
+                                  'mcpResultUnknown',
+                                ),
+                              );
+                              return;
+                            }
                             if (id == _selected) return;
                             if (_rows.isNotEmpty &&
                                 !await _confirm(
@@ -445,6 +644,12 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                           },
                   ),
                 ),
+                if (_mcp != null)
+                  IconButton(
+                    tooltip: tr(context, 'mcpServices'),
+                    onPressed: _busy ? null : _selectMCP,
+                    icon: const Icon(Icons.extension_outlined),
+                  ),
                 const SizedBox(width: 8),
                 DropdownButton<AiAuthorization>(
                   value: _mode,

@@ -1,5 +1,6 @@
 import '../l10n/app_strings.dart';
 import 'ai_profiles_page.dart';
+import 'mcp_services_page.dart';
 
 import 'dart:typed_data';
 
@@ -342,6 +343,21 @@ class _AccountPageState extends State<AccountPage> {
                       : () => Navigator.of(context).push<void>(
                           MaterialPageRoute(
                             builder: (_) => AiProfilesPage(
+                              repository: widget.repository,
+                              session: widget.session,
+                            ),
+                          ),
+                        ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.extension_outlined),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tr(context, 'mcpServices')),
+                  onTap: _busy
+                      ? null
+                      : () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => McpServicesPage(
                               repository: widget.repository,
                               session: widget.session,
                             ),

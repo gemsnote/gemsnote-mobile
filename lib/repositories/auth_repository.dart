@@ -106,6 +106,27 @@ class AuthRepository {
     validate: () => _validateAIAccount(session),
   );
 
+  // Receipt IDs only; no MCP credentials/results in the client database.
+  String _mcpPendingKey(StoredSession s, String noteId) =>
+      'mcp-pending:${s.account.cacheKey}:$noteId';
+  Future<String?> readMCPPending(StoredSession s, String noteId) async {
+    await _validateAIAccount(s);
+    return _sessions.read(_mcpPendingKey(s, noteId));
+  }
+
+  Future<void> writeMCPPending(
+    StoredSession s,
+    String noteId,
+    String? value,
+  ) async {
+    await _validateAIAccount(s);
+    if (value == null) {
+      await _sessions.delete(_mcpPendingKey(s, noteId));
+    } else {
+      await _sessions.write(_mcpPendingKey(s, noteId), value);
+    }
+  }
+
   Future<AiChannel> openAI(StoredSession session) async {
     await _validateAIAccount(session);
     late final AiChannel channel;

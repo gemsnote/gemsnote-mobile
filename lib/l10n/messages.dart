@@ -2244,4 +2244,91 @@ const messages = <String, (String, String)>{
     "允许 AI 执行以下操作？",
     "Allow AI to perform this operation?",
   ),
+  "mcpServices": ("MCP 服务", "MCP services"),
+  "mcpConfirm": ("确认外部 MCP 操作", "Confirm external MCP operation"),
+  "mcpSharedIdentity": (
+    "使用管理员配置的共享第三方身份",
+    "Uses the administrator-configured shared identity",
+  ),
+  "mcpPersonalIdentity": ("使用当前用户的个人身份", "Uses your personal identity"),
+  "mcpPrivateOutbound": (
+    "本次可能向 MCP 外发此私有笔记内容；需单独授权。",
+    "This may send this private note to MCP; separate consent is required.",
+  ),
+  "mcpMore": ("更多工具", "More tools"),
+  "mcpRecover": ("查询调用结果", "Query call result"),
+  "mcpChecked": ("已核对外部结果", "I checked the external result"),
+  "mcpUnknownHelp": (
+    "操作可能已经执行。请先核对外部服务，确认后解除等待，不会重放原调用。",
+    "The operation may already have run. Check the external service before acknowledging. The original call will not be replayed.",
+  ),
+  "mcpCredential": ("个人凭据", "Personal credential"),
+  "mcpVerify": ("验证并启用", "Verify and enable"),
+  "mcpClear": ("清除凭据", "Clear credential"),
+  "mcpClearHelp": (
+    "清除个人凭据并停用此 MCP 服务？",
+    "Clear your credential and disable this MCP service?",
+  ),
+  "mcpEmpty": ("管理员尚未配置 MCP 服务。", "No MCP services have been configured."),
+  "mcpEnabled": ("已启用", "Enabled"),
+  "mcpSelected": (
+    "已选择，当前不可用或需要重新启用",
+    "Selected; unavailable or needs re-enabling",
+  ),
+  "mcpDisabled": ("未启用", "Not enabled"),
+  "mcpEnable": ("启用", "Enable"),
+  "mcpDisable": ("停用", "Disable"),
+  "mcpInvalidRequest": (
+    "MCP 请求无效，请检查配置。",
+    "The MCP request is invalid. Check the configuration.",
+  ),
+  "mcpInvalidArguments": (
+    "MCP 参数或 schema 无效或不受支持。",
+    "MCP arguments or schema are invalid or unsupported.",
+  ),
+  "mcpUnavailable": (
+    "MCP 不可用，请联系管理员检查配置。",
+    "MCP is unavailable. Contact the administrator.",
+  ),
+  "mcpNotFound": (
+    "MCP 服务或调用已不存在。",
+    "The MCP service or call no longer exists.",
+  ),
+  "mcpConfigurationChanged": (
+    "MCP 配置已变化，请重新发现工具并确认。",
+    "MCP configuration changed. Discover tools again and confirm.",
+  ),
+  "mcpCredentialsUnavailable": (
+    "MCP 凭据不可用，请重新配置。",
+    "The MCP credential is unavailable. Configure it again.",
+  ),
+  "mcpRemoteUnavailable": (
+    "MCP 服务无法连接或响应不受支持；暂不支持 OAuth。",
+    "The MCP service is unavailable or unsupported. OAuth is not supported yet.",
+  ),
+  "mcpLimitExceeded": (
+    "已超过 MCP 并发、次数或大小限制。",
+    "An MCP concurrency, usage or size limit was exceeded.",
+  ),
+  "mcpToolNotAllowed": (
+    "MCP 服务或工具未获允许或已停用。",
+    "The MCP service or tool is disabled or not allowed.",
+  ),
+  "mcpEndpointNotAllowed": (
+    "此 MCP 地址不在允许范围内。",
+    "This MCP address is not allowed.",
+  ),
+  "mcpOperationFailed": (
+    "MCP 操作失败，请重试或联系管理员。",
+    "The MCP operation failed. Contact the administrator.",
+  ),
+  "mcpTimeout": (
+    "MCP 请求超时或已取消，远端操作可能已经执行。",
+    "The MCP request timed out or was cancelled; it may already have run.",
+  ),
+  "mcpResultUnknown": (
+    "MCP 结果未确认，请核对外部服务，勿自动重试。",
+    "The MCP result is unknown. Check the external service; do not automatically retry.",
+  ),
+  "mcpCallBlocked": ("请先处理未确认的 MCP 调用。", "Resolve the pending MCP call first."),
 };

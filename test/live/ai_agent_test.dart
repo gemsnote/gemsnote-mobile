@@ -18,6 +18,7 @@ import 'package:gemsnote/domain/models/note.dart';
 import 'package:gemsnote/l10n/app_strings.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/services/ai_channel.dart';
+import 'package:gemsnote/services/mcp_client.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
 import 'package:gemsnote/ui/ai_assistant_page.dart';
 
@@ -164,6 +165,50 @@ class _LiveAI {
       );
       expect(live.profile['hasKey'], isTrue);
       expect(jsonEncode(live.profile), isNot(contains('fixture-model-key')));
+      final mcpId = data['MCPServiceID'];
+      if (mcpId is String && mcpId.isNotEmpty) {
+        final services = await live.channel!.request('/api2/mcp/services');
+        final row = (services['Services'] as List)
+            .map(AiChannel.object)
+            .firstWhere(
+              (row) => AiChannel.object(row['service'])['id'] == mcpId,
+            );
+        await live.channel!.request(
+          '/api2/mcp/services/$mcpId/connection',
+          method: 'PUT',
+          body: {
+            'enabled': true,
+            'version': AiChannel.object(row['service'])['version'],
+          },
+        );
+        var grants = 0;
+        final mcp = McpClient(
+          channel: live.channel!,
+          persist: (v) => repository.writeMCPPending(live.session, live.id, v),
+          confirm: (_) async {
+            grants++;
+            return true;
+          },
+          notify: (_) {},
+        );
+        await mcp.load();
+        final catalog = await mcp.discover('', 0);
+        final tool = AiChannel.object((catalog['tools'] as List).first);
+        final result = await mcp.execute(
+          'mcp_call_tool',
+          {
+            'serviceId': mcpId,
+            'tool': tool['name'],
+            'revision': tool['revision'],
+            'arguments': {'text': 'Mobile live MCP'},
+          },
+          ask: false,
+          privateSources: [],
+        );
+        expect(result['text'], startsWith('synthetic response'));
+        expect(grants, 1);
+        expect(await repository.readMCPPending(live.session, live.id), null);
+      }
       return live;
     } on Object {
       await live.close();

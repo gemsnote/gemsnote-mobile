@@ -4426,5 +4426,137 @@
   "aiConfirmOperation": {
     "zh": "允许 AI 执行以下操作？",
     "en": "Allow AI to perform this operation?"
+  },
+  "mcpServices": {
+    "zh": "MCP 服务",
+    "en": "MCP services"
+  },
+  "mcpConfirm": {
+    "zh": "确认外部 MCP 操作",
+    "en": "Confirm external MCP operation"
+  },
+  "mcpSharedIdentity": {
+    "zh": "使用管理员配置的共享第三方身份",
+    "en": "Uses the administrator-configured shared identity"
+  },
+  "mcpPersonalIdentity": {
+    "zh": "使用当前用户的个人身份",
+    "en": "Uses your personal identity"
+  },
+  "mcpPrivateOutbound": {
+    "zh": "本次可能向 MCP 外发此私有笔记内容；需单独授权。",
+    "en": "This may send this private note to MCP; separate consent is required."
+  },
+  "mcpMore": {
+    "zh": "更多工具",
+    "en": "More tools"
+  },
+  "mcpRecover": {
+    "zh": "查询调用结果",
+    "en": "Query call result"
+  },
+  "mcpChecked": {
+    "zh": "已核对外部结果",
+    "en": "I checked the external result"
+  },
+  "mcpUnknownHelp": {
+    "zh": "操作可能已经执行。请先核对外部服务，确认后解除等待，不会重放原调用。",
+    "en": "The operation may already have run. Check the external service before acknowledging. The original call will not be replayed."
+  },
+  "mcpCredential": {
+    "zh": "个人凭据",
+    "en": "Personal credential"
+  },
+  "mcpVerify": {
+    "zh": "验证并启用",
+    "en": "Verify and enable"
+  },
+  "mcpClear": {
+    "zh": "清除凭据",
+    "en": "Clear credential"
+  },
+  "mcpClearHelp": {
+    "zh": "清除个人凭据并停用此 MCP 服务？",
+    "en": "Clear your credential and disable this MCP service?"
+  },
+  "mcpEmpty": {
+    "zh": "管理员尚未配置 MCP 服务。",
+    "en": "No MCP services have been configured."
+  },
+  "mcpEnabled": {
+    "zh": "已启用",
+    "en": "Enabled"
+  },
+  "mcpSelected": {
+    "zh": "已选择，当前不可用或需要重新启用",
+    "en": "Selected; unavailable or needs re-enabling"
+  },
+  "mcpDisabled": {
+    "zh": "未启用",
+    "en": "Not enabled"
+  },
+  "mcpEnable": {
+    "zh": "启用",
+    "en": "Enable"
+  },
+  "mcpDisable": {
+    "zh": "停用",
+    "en": "Disable"
+  },
+  "mcpInvalidRequest": {
+    "zh": "MCP 请求无效，请检查配置。",
+    "en": "The MCP request is invalid. Check the configuration."
+  },
+  "mcpInvalidArguments": {
+    "zh": "MCP 参数或 schema 无效或不受支持。",
+    "en": "MCP arguments or schema are invalid or unsupported."
+  },
+  "mcpUnavailable": {
+    "zh": "MCP 不可用，请联系管理员检查配置。",
+    "en": "MCP is unavailable. Contact the administrator."
+  },
+  "mcpNotFound": {
+    "zh": "MCP 服务或调用已不存在。",
+    "en": "The MCP service or call no longer exists."
+  },
+  "mcpConfigurationChanged": {
+    "zh": "MCP 配置已变化，请重新发现工具并确认。",
+    "en": "MCP configuration changed. Discover tools again and confirm."
+  },
+  "mcpCredentialsUnavailable": {
+    "zh": "MCP 凭据不可用，请重新配置。",
+    "en": "The MCP credential is unavailable. Configure it again."
+  },
+  "mcpRemoteUnavailable": {
+    "zh": "MCP 服务无法连接或响应不受支持；暂不支持 OAuth。",
+    "en": "The MCP service is unavailable or unsupported. OAuth is not supported yet."
+  },
+  "mcpLimitExceeded": {
+    "zh": "已超过 MCP 并发、次数或大小限制。",
+    "en": "An MCP concurrency, usage or size limit was exceeded."
+  },
+  "mcpToolNotAllowed": {
+    "zh": "MCP 服务或工具未获允许或已停用。",
+    "en": "The MCP service or tool is disabled or not allowed."
+  },
+  "mcpEndpointNotAllowed": {
+    "zh": "此 MCP 地址不在允许范围内。",
+    "en": "This MCP address is not allowed."
+  },
+  "mcpOperationFailed": {
+    "zh": "MCP 操作失败，请重试或联系管理员。",
+    "en": "The MCP operation failed. Contact the administrator."
+  },
+  "mcpTimeout": {
+    "zh": "MCP 请求超时或已取消，远端操作可能已经执行。",
+    "en": "The MCP request timed out or was cancelled; it may already have run."
+  },
+  "mcpResultUnknown": {
+    "zh": "MCP 结果未确认，请核对外部服务，勿自动重试。",
+    "en": "The MCP result is unknown. Check the external service; do not automatically retry."
+  },
+  "mcpCallBlocked": {
+    "zh": "请先处理未确认的 MCP 调用。",
+    "en": "Resolve the pending MCP call first."
   }
 }

@@ -100,6 +100,9 @@ class Api2Client {
     Map<String, Object?>? body,
   }) {
     _validateAiPath(method, path);
+    if (path.startsWith('/api2/mcp/') && query.isNotEmpty) {
+      throw const ApiException('mcpInvalidRequest');
+    }
     if (query.keys.any((key) => key != 'noteId' && key != 'cursor')) {
       throw const ApiException('aiInvalidTask');
     }
@@ -115,6 +118,25 @@ class Api2Client {
   }
 
   static void _validateAiPath(String method, String path) {
+    if (path.startsWith('/api2/mcp/')) {
+      final match = RegExp(
+        r'^/api2/mcp/(services|calls)/[a-fA-F0-9]{24}(?:/(connection|credential|cancel))?$',
+      ).firstMatch(path);
+      final allowed =
+          path == '/api2/mcp/services' && method == 'GET' ||
+          (path == '/api2/mcp/tools' || path == '/api2/mcp/calls') &&
+              method == 'POST' ||
+          match != null &&
+              switch ('${match[1]}/${match[2] ?? ''}') {
+                'services/connection' => method == 'PUT',
+                'services/credential' => method == 'DELETE',
+                'calls/' => method == 'GET',
+                'calls/cancel' => method == 'POST',
+                _ => false,
+              };
+      if (!allowed) throw const ApiException('mcpInvalidRequest');
+      return;
+    }
     if (path == '/api2/ai/proxy' && method == 'POST') return;
     if ((path == '/api2/ai/capabilities' ||
             path == '/api2/ai/notebooks' ||
@@ -1875,7 +1897,10 @@ class Api2Client {
       if (token != null && token.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $token';
       }
-      if (method == 'POST' || method == 'PATCH' || method == 'DELETE') {
+      if (method == 'POST' ||
+          method == 'PATCH' ||
+          method == 'DELETE' ||
+          method == 'PUT') {
         request.headers['Content-Type'] = 'application/json';
         request.body = jsonEncode(body);
       }

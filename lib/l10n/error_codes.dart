@@ -1,5 +1,20 @@
 // Stable error codes are translated at the presentation boundary.
 const errorMessageKeys = <String, String>{
+  'mcpInvalidRequest': 'mcpInvalidRequest',
+  'mcpInvalidArguments': 'mcpInvalidArguments',
+  'mcpUnavailable': 'mcpUnavailable',
+  'mcpNotFound': 'mcpNotFound',
+  'mcpConfigurationChanged': 'mcpConfigurationChanged',
+  'mcpCredentialsUnavailable': 'mcpCredentialsUnavailable',
+  'mcpRemoteUnavailable': 'mcpRemoteUnavailable',
+  'mcpLimitExceeded': 'mcpLimitExceeded',
+  'mcpToolNotAllowed': 'mcpToolNotAllowed',
+  'mcpEndpointNotAllowed': 'mcpEndpointNotAllowed',
+  'mcpOperationFailed': 'mcpOperationFailed',
+  'mcpTimeout': 'mcpTimeout',
+  'mcpResultUnknown': 'mcpResultUnknown',
+  'mcpCallBlocked': 'mcpCallBlocked',
+
   'aiHandoffContentRequired': 'aiHandoffContentRequired',
   'aiContextChanged': 'aiContextChanged',
   'aiUnavailable': 'aiUnavailable',

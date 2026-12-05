@@ -30,3 +30,13 @@ flutter build apk --debug
 ```
 
 测试覆盖 JSON 合同、SQLite 升级保留数据、私有继承、逐次读取授权、拒绝后正文保护、键盘发送、差异确认和本地保存。`test/live/ai_agent_test.dart` 仅在显式指定一次性本机服务端及模型测试桩时运行；普通测试不访问实际账号或付费模型。iOS 与真机交互需在对应设备上另行验证。
+
+## MCP 工具
+
+「账号 → MCP 服务」只操作当前账号的连接。公共服务直接启用，个人服务验证自己的凭据后启用，可单独更新／清除。MCP 与模型密钥均保存在服务端，Mobile 不把它们写入 SQLite 或聊天记录。网络失败在当前页面显示本地化错误，普通离线笔记功能不受影响。
+
+助手底部 MCP 入口可关闭本会话不需要的服务或工具，工具目录分页加载。Agent 使用 `mcp_find_tools`、`mcp_call_tool`；目录和结果视为不可信数据。经管理员审核的只读工具可自动执行，未知／外部写操作即使完全授权也逐次确认。私有来源每篇每次另外确认；拒绝后同一轮不换工具绕过。
+
+账号、地址和 token 固定到打开时的 `AiChannel`，关闭、切换或进入后台取消等待并尽力通知网关停止。执行前将调用 ID、服务 ID 和工具名存入按服务器／用户／笔记隔离的安全存储恢复标记；不持久化工具参数、结果或凭据。未知结果阻止新调用与重发，用户可查询原记录或核对外部系统后解除等待，不自动重试业务工具。
+
+新增回归：`test/mcp_client_test.dart`、`test/mcp_services_ui_test.dart`；真实本机服务器、SQLite 与 MCP 网关的联调位于 `test/live/ai_agent_test.dart`，由服务端隔离测试脚本启用 `GEMSNOTE_MCP_E2E=1 GEMSNOTE_AI_TEST_MOBILE_LIVE=1` 运行。仅支持 API2，远程 Streamable HTTP 与静态 Bearer/API Key；OAuth、本地命令和资源下载暂不支持。iOS 与真机交互仍需对应平台验证。服务端配置见 [MCP 文档](https://github.com/gemsnote/gemsnote/blob/main/docs/development/MCP.md)。
