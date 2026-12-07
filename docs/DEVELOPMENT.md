@@ -849,3 +849,7 @@ flutter test --no-pub --no-uninstall integration_test/mermaid_preview_test.dart 
 集成测试只创建虚构笔记，不运行账号会话、不连接服务端、不访问用户数据库。iOS 可用同一测试入口在模拟器运行。
 
 笔记列表使用 ListView.builder 按需构建，个人笔记列表只读摘要（Note.contentLoaded=false）；打开或复制时通过 noteForReading 读取完整正文，saveNote 会补齐正文，底层拒绝直接保存未加载正文的摘要，避免把空正文写回。笔记本右侧手柄长按可拖放调整同级顺序，本地保存 sequence 并标记待同步；NotebookTree 优先按 sequence、再按名称稳定排序。
+
+### 外观与主题
+
+移动端使用与 Web/Desktop 一致的蓝灰色配色，在账号页提供“跟随系统／浅色／深色”。设置保存在本机 SQLite 的 `app_preferences.appearance` 中，默认跟随系统，切换账号或退出登录不会清除，无需修改数据库版本。主题定义集中在 `lib/theme/app_theme.dart`；阅读和富文本编辑 WebView 的主题只影响呈现，不改写笔记正文。Mermaid 图表保持白色画布，离线渲染资源由服务端仓库的 `frontend/scripts/build-mermaid.mjs --mobile` 同步生成。

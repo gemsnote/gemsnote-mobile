@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'l10n/app_strings.dart';
+import 'theme/app_theme.dart';
 import 'l10n/language_controller.dart';
 
 import 'dart:async';
@@ -25,10 +26,16 @@ class GemsnoteApp extends StatefulWidget {
 
 class _GemsnoteAppState extends State<GemsnoteApp> {
   late final LanguageController _language;
+  late final AppearanceController _appearance;
   late final AppLockController _appLock;
   @override
   void initState() {
     super.initState();
+    _appearance = AppearanceController(
+      load: widget.repository.themePreference,
+      save: widget.repository.setThemePreference,
+    );
+    unawaited(_appearance.restore());
     _appLock = AppLockController(
       load: widget.repository.appLockEnabled,
       save: widget.repository.setAppLockEnabled,
@@ -43,71 +50,70 @@ class _GemsnoteAppState extends State<GemsnoteApp> {
 
   @override
   void dispose() {
+    _appearance.dispose();
     _language.dispose();
     _appLock.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => LanguageScope(
-    controller: _language,
-    child: ListenableBuilder(
-      listenable: _language,
-      builder: (context, _) => MaterialApp(
-        title: 'Gemsnote',
-        debugShowCheckedModeBanner: false,
-        locale: _language.locale,
-        supportedLocales: const [Locale('zh'), Locale('en')],
-        localizationsDelegates: const [
-          AppStrings.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        localeListResolutionCallback: (locales, _) =>
-            Locale(locales?.firstOrNull?.languageCode == 'zh' ? 'zh' : 'en'),
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xff173d38),
-            brightness: Brightness.light,
-          ),
-          scaffoldBackgroundColor: const Color(0xfff6f4eb),
-          useMaterial3: true,
-        ),
-        builder: (context, child) => Column(
-          children: [
-            if (_language.loadError != null || _language.nativeError != null)
-              Material(
-                color: Theme.of(context).colorScheme.errorContainer,
-                child: SafeArea(
-                  bottom: false,
-                  child: ListTile(
-                    title: Text(
-                      tr(
-                        context,
-                        _language.loadError != null
-                            ? 'languageLoadFailed'
-                            : 'nativeLanguageFailed',
+  Widget build(BuildContext context) => AppearanceScope(
+    controller: _appearance,
+    child: LanguageScope(
+      controller: _language,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_language, _appearance]),
+        builder: (context, _) => MaterialApp(
+          title: 'Gemsnote',
+          debugShowCheckedModeBanner: false,
+          locale: _language.locale,
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: const [
+            AppStrings.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          localeListResolutionCallback: (locales, _) =>
+              Locale(locales?.firstOrNull?.languageCode == 'zh' ? 'zh' : 'en'),
+          theme: AppTheme.data(Brightness.light),
+          darkTheme: AppTheme.data(Brightness.dark),
+          themeMode: _appearance.mode,
+          builder: (context, child) => Column(
+            children: [
+              if (_language.loadError != null || _language.nativeError != null)
+                Material(
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: SafeArea(
+                    bottom: false,
+                    child: ListTile(
+                      title: Text(
+                        tr(
+                          context,
+                          _language.loadError != null
+                              ? 'languageLoadFailed'
+                              : 'nativeLanguageFailed',
+                        ),
                       ),
-                    ),
-                    trailing: TextButton(
-                      onPressed: _language.loadError != null
-                          ? _language.restore
-                          : _language.refreshNative,
-                      child: Text(tr(context, 'languageRetry')),
+                      trailing: TextButton(
+                        onPressed: _language.loadError != null
+                            ? _language.restore
+                            : _language.refreshNative,
+                        child: Text(tr(context, 'languageRetry')),
+                      ),
                     ),
                   ),
                 ),
+              Expanded(
+                child: AppLockGate(controller: _appLock, child: child!),
               ),
-            Expanded(
-              child: AppLockGate(controller: _appLock, child: child!),
-            ),
-          ],
-        ),
-        home: _RootGate(
-          repository: widget.repository,
-          appLock: _appLock,
-          languageReady: _language.ready,
+            ],
+          ),
+          home: _RootGate(
+            repository: widget.repository,
+            appLock: _appLock,
+            languageReady: _language.ready,
+          ),
         ),
       ),
     ),

@@ -1334,6 +1334,10 @@ class AuthRepository {
         });
   }
 
+  Future<String> themePreference() => _database.themePreference();
+  Future<void> setThemePreference(String value) =>
+      _database.setThemePreference(value);
+
   Future<String> languagePreference() => _database.languagePreference();
   Future<void> setLanguagePreference(String value) =>
       _database.setLanguagePreference(value);

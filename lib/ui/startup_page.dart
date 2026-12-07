@@ -8,7 +8,7 @@ class StartupPage extends StatelessWidget {
 
   final String? errorKey;
   final VoidCallback? onRetry;
-  static const background = Color(0xff173d38);
+  static const background = Color(0xff22303d);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -38,7 +38,7 @@ class StartupPage extends StatelessWidget {
               Text(
                 tr(context, 'm0003'),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xffd5e1d9)),
+                style: const TextStyle(color: Color(0xffd1dbe4)),
               ),
               const SizedBox(height: 28),
               if (errorKey == null) ...[
@@ -46,13 +46,13 @@ class StartupPage extends StatelessWidget {
                   dimension: 24,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Color(0xffd5e1d9),
+                    color: Color(0xffd1dbe4),
                   ),
                 ),
                 const SizedBox(height: 12),
                 Text(
                   tr(context, 'startupLoading'),
-                  style: const TextStyle(color: Color(0xffd5e1d9)),
+                  style: const TextStyle(color: Color(0xffd1dbe4)),
                 ),
               ] else ...[
                 Text(

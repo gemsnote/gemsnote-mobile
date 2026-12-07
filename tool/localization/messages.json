@@ -4630,5 +4630,25 @@
   "mcpRetryUnknown": {
     "zh": "上次执行结果未确认；重试可能造成重复写入、发送或付费，请先核对外部服务。",
     "en": "The previous outcome is unknown. Retrying may duplicate writes, messages or charges. Check the external service first."
+  },
+  "appearanceTitle": {
+    "zh": "外观",
+    "en": "Appearance"
+  },
+  "appearancesystem": {
+    "zh": "跟随系统",
+    "en": "Match system"
+  },
+  "appearancelight": {
+    "zh": "浅色",
+    "en": "Light"
+  },
+  "appearancedark": {
+    "zh": "深色",
+    "en": "Dark"
+  },
+  "appearanceSaveFailed": {
+    "zh": "无法保存外观设置，请重试。",
+    "en": "Could not save appearance. Please retry."
   }
 }

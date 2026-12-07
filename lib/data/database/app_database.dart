@@ -543,6 +543,27 @@ class AppDatabase {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  Future<String> themePreference() async {
+    final rows = await raw.query(
+      'app_preferences',
+      columns: ['value'],
+      where: 'name=?',
+      whereArgs: ['appearance'],
+    );
+    final value = rows.isEmpty ? 'system' : rows.single['value'] as String;
+    return {'system', 'light', 'dark'}.contains(value) ? value : 'system';
+  }
+
+  Future<void> setThemePreference(String value) async {
+    if (!{'system', 'light', 'dark'}.contains(value)) {
+      throw ArgumentError.value(value, 'appearance');
+    }
+    await raw.insert('app_preferences', {
+      'name': 'appearance',
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   Future<bool> appLockEnabled() async {
     final rows = await raw.query(
       'app_preferences',

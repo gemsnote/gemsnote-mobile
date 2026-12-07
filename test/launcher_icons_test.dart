@@ -59,7 +59,7 @@ void main() {
       expect(adaptive, contains('@color/launcher_background'));
       expect(
         File('$directory/values/colors.xml').readAsStringSync(),
-        contains('#193b35'),
+        contains('#22303d'),
       );
       expect(
         File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),

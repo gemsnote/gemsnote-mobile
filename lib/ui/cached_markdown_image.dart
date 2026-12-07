@@ -71,7 +71,7 @@ class _CachedMarkdownImageState extends State<CachedMarkdownImage> {
 
   Widget _placeholder() => Container(
     padding: const EdgeInsets.all(12),
-    color: const Color(0xffebe8dc),
+    color: Theme.of(context).colorScheme.surfaceContainerHighest,
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [

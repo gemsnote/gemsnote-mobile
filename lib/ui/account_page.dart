@@ -1,4 +1,5 @@
 import '../l10n/app_strings.dart';
+import '../theme/app_theme.dart';
 import 'ai_profiles_page.dart';
 import 'mcp_services_page.dart';
 
@@ -296,6 +297,44 @@ class _AccountPageState extends State<AccountPage> {
                     trMessage(context, _error!),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                if (AppearanceScope.maybeOf(context) case final appearance?)
+                  InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: tr(context, 'appearanceTitle'),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<ThemeMode>(
+                        value: appearance.mode,
+                        isExpanded: true,
+                        items: ThemeMode.values
+                            .map(
+                              (mode) => DropdownMenuItem(
+                                value: mode,
+                                child: Text(
+                                  tr(context, 'appearance${mode.name}'),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (mode) async {
+                          if (mode == null) return;
+                          try {
+                            await appearance.choose(mode);
+                          } on Object {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    tr(context, 'appearanceSaveFailed'),
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                      ),
                     ),
                   ),
                 _field(tr(context, 'm0040'), _account.server.toString()),

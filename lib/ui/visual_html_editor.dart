@@ -1,6 +1,7 @@
 import 'cached_markdown_image.dart';
 import 'visual_editor_images.dart';
 import '../l10n/app_strings.dart';
+import '../theme/app_theme.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -38,13 +39,13 @@ String visualEditorDocument(
   return '''<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; form-action 'none'; base-uri 'none'">
-<style>body{font:17px sans-serif;margin:16px;line-height:1.6;color:#183c32}
-#editor img{max-width:100%;height:auto;min-width:24px;min-height:24px;outline:1px solid #c5d1cb}
+<style>body{font:17px sans-serif;margin:16px;line-height:1.6;color:#1e2933}
+#editor img{max-width:100%;height:auto;min-width:24px;min-height:24px;outline:1px solid #d2dae2}
 #editor{min-height:80vh;outline:none;overflow-wrap:anywhere}
-blockquote{border-left:3px solid #527b68;margin-left:0;padding-left:12px}
+blockquote{border-left:3px solid #3b6382;margin-left:0;padding-left:12px}
 table{border-collapse:collapse;max-width:100%;table-layout:fixed;width:100%}
-td,th{border:1px solid #527b68;padding:6px;min-width:24px;overflow-wrap:anywhere}
-th{background:#e5eee8}caption{font-weight:bold}</style>
+td,th{border:1px solid #3b6382;padding:6px;min-width:24px;overflow-wrap:anywhere}
+th{background:#edf1f5}caption{font-weight:bold}</style>
 </head><body><div id="editor" contenteditable="true"></div><script>
 const editor = document.getElementById('editor');
 const original = $initial;
@@ -257,6 +258,7 @@ class _VisualHtmlEditorState extends State<VisualHtmlEditor> {
           onPageFinished: (_) {
             if (mounted) {
               setState(() => _ready = true);
+              unawaited(_applyTheme());
               if (!_cacheStarted) {
                 _cacheStarted = true;
                 unawaited(_loadCachedImages());
@@ -273,6 +275,23 @@ class _VisualHtmlEditorState extends State<VisualHtmlEditor> {
         ),
       );
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ready) unawaited(_applyTheme());
+  }
+
+  Future<void> _applyTheme() async {
+    if (!mounted) return;
+    final theme = Theme.of(context);
+    try {
+      await _controller.setBackgroundColor(theme.colorScheme.surface);
+      await _controller.runJavaScript(AppTheme.webScript(theme.brightness));
+    } on Object {
+      // A disposed/navigating WebView must not overwrite an editable draft.
+    }
   }
 
   Future<void> _load() async {

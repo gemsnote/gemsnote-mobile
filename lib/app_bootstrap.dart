@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'app.dart';
+import 'theme/app_theme.dart';
 import 'l10n/app_strings.dart';
 import 'repositories/auth_repository.dart';
 import 'ui/startup_page.dart';
@@ -61,10 +62,8 @@ class _GemsnoteBootstrapState extends State<GemsnoteBootstrap> {
       ],
       localeListResolutionCallback: (locales, _) =>
           Locale(locales?.firstOrNull?.languageCode == 'zh' ? 'zh' : 'en'),
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: StartupPage.background),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.data(Brightness.light),
+      darkTheme: AppTheme.data(Brightness.dark),
       home: StartupPage(
         errorKey: _failed ? 'startupFailed' : null,
         onRetry: _start,

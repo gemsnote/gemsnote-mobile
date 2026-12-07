@@ -90,7 +90,7 @@ class MarkdownNoteBody extends StatelessWidget {
           )
         : Container(
             padding: const EdgeInsets.all(12),
-            color: const Color(0xffebe8dc),
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: Text(
               tr(context, 'm0163', [alt == null || alt.isEmpty ? '' : '：$alt']),
             ),

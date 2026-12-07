@@ -1,4 +1,5 @@
 import '../l10n/app_strings.dart';
+import '../theme/app_theme.dart';
 
 import 'dart:typed_data';
 
@@ -155,8 +156,19 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
         !widget.note.blockExternalMedia) {
       _webView = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.disabled)
-        ..setBackgroundColor(const Color(0xfff6f4eb))
-        ..loadHtmlString(_htmlDocument(widget.note.content));
+        ..setBackgroundColor(Colors.white);
+    }
+  }
+
+  Brightness? _previewBrightness;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final brightness = Theme.of(context).brightness;
+    if (_webView != null && _previewBrightness != brightness) {
+      _previewBrightness = brightness;
+      _webView!.setBackgroundColor(Theme.of(context).colorScheme.surface);
+      _webView!.loadHtmlString(_htmlDocument(widget.note.content, brightness));
     }
   }
 
@@ -430,7 +442,7 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
           _Metadata(note: note),
           if (_recipients.isNotEmpty)
             Container(
-              color: const Color(0xffebe8dc),
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Text(
                 tr(context, 'sharedWith', [_recipients.join(', ')]),
@@ -477,7 +489,7 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
           ),
           if (note.tags.isNotEmpty)
             Container(
-              color: const Color(0xffebe8dc),
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Wrap(
                 spacing: 8,
@@ -497,15 +509,20 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
     );
   }
 
-  static String _htmlDocument(String content) => '''<!doctype html>
+  static String _htmlDocument(
+    String content, [
+    Brightness brightness = Brightness.light,
+  ]) =>
+      '''<!doctype html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-body { margin: 20px; color: #222; background: #f6f4eb; font: 16px/1.65 sans-serif;
+body { margin: 20px; color: #1e2933; background: #ffffff; font: 16px/1.65 sans-serif;
   overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 img, video { max-width: 100%; height: auto; }
-pre { overflow-x: auto; padding: 12px; background: #ebe8dc; }
+pre { overflow-x: auto; padding: 12px; background: #edf1f5; }
 table { max-width: 100%; border-collapse: collapse; }
 td, th { border: 1px solid #ccc; padding: 6px; }
+${AppTheme.webStyle(brightness)}
 </style></head><body>$content</body></html>''';
 }
 
@@ -516,7 +533,7 @@ class _Metadata extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    color: const Color(0xffebe8dc),
+    color: Theme.of(context).colorScheme.surfaceContainerHighest,
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     child: Text(
       tr(context, 'm0294', [note.isMarkdown ? 'MD' : 'RT', note.updatedTime]),

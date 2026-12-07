@@ -2385,4 +2385,12 @@ const messages = <String, (String, String)>{
     "上次执行结果未确认；重试可能造成重复写入、发送或付费，请先核对外部服务。",
     "The previous outcome is unknown. Retrying may duplicate writes, messages or charges. Check the external service first.",
   ),
+  "appearanceTitle": ("外观", "Appearance"),
+  "appearancesystem": ("跟随系统", "Match system"),
+  "appearancelight": ("浅色", "Light"),
+  "appearancedark": ("深色", "Dark"),
+  "appearanceSaveFailed": (
+    "无法保存外观设置，请重试。",
+    "Could not save appearance. Please retry.",
+  ),
 };

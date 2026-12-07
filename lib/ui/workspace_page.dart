@@ -1001,7 +1001,7 @@ class _WorkspacePageState extends State<WorkspacePage>
   Widget _syncIcon() => Badge(
     isLabelVisible:
         _pendingNoteIds.isNotEmpty || _pendingNotebookIds.isNotEmpty,
-    backgroundColor: const Color(0xffb9d9c4),
+    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
     child: const Icon(Icons.sync),
   );
 
@@ -2299,7 +2299,7 @@ class _WorkspacePageState extends State<WorkspacePage>
             ),
           ],
         ),
-        backgroundColor: const Color(0xff173d38),
+        backgroundColor: Theme.of(context).appBarTheme.backgroundColor,
         bottom: _syncStatus,
         foregroundColor: Colors.white,
         actions: [
@@ -2577,7 +2577,7 @@ class _WorkspacePageState extends State<WorkspacePage>
                             child: Icon(
                               Icons.circle,
                               size: 8,
-                              color: Color(0xff173d38),
+                              color: Theme.of(context).colorScheme.primary,
                             ),
                           ),
                         Text('${notebook.numberNotes}'),
@@ -2867,7 +2867,9 @@ class _WorkspacePageState extends State<WorkspacePage>
                                   child: Icon(
                                     Icons.circle,
                                     size: 8,
-                                    color: Color(0xff173d38),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
                                   ),
                                 ),
                               ),
