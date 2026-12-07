@@ -153,9 +153,18 @@ class McpClient {
     AiJson args, {
     required bool ask,
     required List<String> privateSources,
+  }) => _execute(name, args, privateSources: privateSources);
+
+  Future<AiJson> _execute(
+    String name,
+    AiJson args, {
+    required List<String> privateSources,
+    bool retryApproved = false,
   }) async {
     await channel.check();
-    if (blocked || pending != null) throw const ApiException('mcpCallBlocked');
+    if ((blocked || pending != null) && !retryApproved) {
+      throw const ApiException('mcpCallBlocked');
+    }
     if (name == 'mcp_find_tools') {
       final query = args['query'], offset = args['offset'] ?? 0;
       if (query is! String ||
@@ -163,10 +172,6 @@ class McpClient {
           offset is! int ||
           offset < 0) {
         throw const ApiException('mcpInvalidRequest');
-      }
-      if (ask && !await confirm({'operation': name, 'services': selected})) {
-        blocked = true;
-        throw const ApiException('permissionDenied');
       }
       return discover(query, offset);
     }
@@ -191,6 +196,7 @@ class McpClient {
       'identity': item['identity'],
       'tool': tool,
       'arguments': parameters,
+      'risk': item['risk'],
     };
     for (final id in privateSources) {
       if (!await confirm({...actual, 'privateNoteId': id})) {
@@ -199,11 +205,12 @@ class McpClient {
       }
       await channel.check();
     }
-    if ((item['risk'] != 'read' || ask) && !await confirm(actual)) {
+    if (item['risk'] != 'read' && !retryApproved && !await confirm(actual)) {
       blocked = true;
       throw const ApiException('permissionDenied');
     }
     await channel.check();
+    blocked = false;
     final id = List.generate(
       12,
       (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
@@ -211,6 +218,9 @@ class McpClient {
     pending = {'id': id, 'serviceId': service, 'tool': tool};
     await persist(jsonEncode(pending)); // Durable before sending a side effect.
     notify('${item['serviceName']} · $tool');
+    AiJson? result;
+    Object? failure;
+    StackTrace? failureStack;
     try {
       final response = await channel.request(
         '/api2/mcp/calls',
@@ -227,13 +237,14 @@ class McpClient {
       if (receipt['status'] != 'completed' || receipt['result'] == null) {
         throw const ApiException('mcpResultUnknown');
       }
-      final result = AiChannel.object(receipt['result']);
+      result = AiChannel.object(receipt['result']);
       await acknowledge();
       notify(
         '${item['serviceName']} · $tool\n${String.fromCharCodes('${result['text'] ?? ''}'.runes.take(300))}',
       );
-      return {...result, 'untrusted': true};
-    } on Object catch (e) {
+    } on Object catch (e, stack) {
+      failure = e;
+      failureStack = stack;
       blocked = true;
       if (e is ApiException &&
           const [
@@ -246,8 +257,39 @@ class McpClient {
           ].contains(e.code)) {
         await acknowledge();
       }
-      rethrow;
     }
+    if (failure != null || result?['isError'] == true) {
+      blocked = true;
+      if (!channel.closed &&
+          !(failure is ApiException && failure.code == 'NOTLOGIN') &&
+          await confirm({
+            ...actual,
+            'operation': 'mcp_retry',
+            'uncertain': pending != null,
+            if (failure != null)
+              'code': failure is ApiException
+                  ? failure.code
+                  : 'operationFailed',
+            if (failure == null)
+              'detail': String.fromCharCodes(
+                '${result?['text'] ?? ''}'.runes.take(2000),
+              ),
+          })) {
+        await channel.check();
+        // Explicit consent allows a fresh receipt; it never silently replays
+        // an unknown outcome. Private sources are checked again below.
+        // Keep the old receipt if private access or service selection is
+        // revoked before the next call is ready to replace it.
+        return _execute(
+          name,
+          args,
+          privateSources: privateSources,
+          retryApproved: true,
+        );
+      }
+    }
+    if (failure != null) Error.throwWithStackTrace(failure, failureStack!);
+    return {...result!, 'untrusted': true};
   }
 
   Future<AiJson> recover() async {

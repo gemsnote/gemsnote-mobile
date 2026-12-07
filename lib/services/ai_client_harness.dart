@@ -54,11 +54,17 @@ class AiClientHarness {
     (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
   bool changed = false;
+  int _compactedTurns = 0;
 
   bool rewindToUser(int ordinal) {
+    ordinal -= _compactedTurns;
+    if (ordinal < 0) throw const ApiException('aiHistoryCompacted');
     var current = 0;
     final index = messages.indexWhere(
-      (message) => message['role'] == 'user' && current++ == ordinal,
+      (message) =>
+          message['role'] == 'user' &&
+          message['memory'] != true &&
+          current++ == ordinal,
     );
     if (index < 0) return false;
     messages.removeRange(index, messages.length);
@@ -173,12 +179,17 @@ class AiClientHarness {
       });
     }
     messages.add({'role': 'user', 'content': prompt});
-    for (var round = 0; round < 8; round++) {
+    final runId = List.generate(
+      12,
+      (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    while (true) {
       await check();
       final result = await request({
         'profileId': profile['id'],
         'profileVersion': profile['version'],
         'conversationId': conversationId,
+        'runId': runId,
         'messages': messages,
         'tools': [
           ...tools,
@@ -192,6 +203,22 @@ class AiClientHarness {
       final calls = reply['tool_calls'] as List? ?? [];
       if (reply['role'] != 'assistant' || calls.length > 16) {
         throw const ApiException('aiInvalidProviderResponse');
+      }
+      final envelope = AiChannel.object(result['Result']);
+      if (envelope['compacted'] == true) {
+        final history = (envelope['history'] as List)
+            .map(AiChannel.object)
+            .toList();
+        final oldTurns = messages
+            .where((item) => item['role'] == 'user' && item['memory'] != true)
+            .length;
+        final newTurns = history
+            .where((item) => item['role'] == 'user' && item['memory'] != true)
+            .length;
+        if (oldTurns > newTurns) _compactedTurns += oldTurns - newTurns;
+        messages
+          ..clear()
+          ..addAll(history);
       }
       messages.add(reply);
       if (reply['content'] case final String content when content.isNotEmpty) {
@@ -220,7 +247,6 @@ class AiClientHarness {
         });
       }
     }
-    throw const ApiException('aiTaskLimit');
   }
 
   Future<Object> execute(String name, AiJson args) async {
@@ -248,7 +274,6 @@ class AiClientHarness {
           title is! String ||
           title.length > 1000 ||
           content is! String ||
-          content.length > 1000000 ||
           tags is! List ||
           tags.any((t) => t is! String)) {
         throw const ApiException('aiInvalidTask');
@@ -475,9 +500,6 @@ class AiClientHarness {
         content: before.content.replaceFirst(old, replacement),
         blockExternalMedia: true,
       );
-      if (after.content.length > 1000000) {
-        throw const ApiException('aiTaskLimit');
-      }
       if (!await review(before, after)) {
         throw const ApiException('permissionDenied');
       }

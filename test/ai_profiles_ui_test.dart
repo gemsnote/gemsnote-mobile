@@ -168,15 +168,40 @@ void main() {
         find.widgetWithText(TextField, 'Title / name'),
         'Reasoning profile',
       );
+      final quotas = {
+        'Daily model requests': '2500',
+        'Concurrent model requests': '20',
+        'Model requests per task': '200',
+        'Model request timeout (seconds)': '900',
+        'Maximum output tokens per request': '8192',
+      };
+      await tester.ensureVisible(
+        find.text('Runtime limits (this configuration only)'),
+      );
+      await tester.tap(find.text('Runtime limits (this configuration only)'));
+      await tester.pumpAndSettle();
+      for (final entry in quotas.entries) {
+        final field = find.widgetWithText(TextField, entry.key);
+        await tester.ensureVisible(field);
+        await tester.enterText(field, entry.value);
+      }
       await tester.enterText(
         find.widgetWithText(TextField, 'API key'),
         'fixture-key',
       );
+      await tester.ensureVisible(find.text('Save configuration'));
       await tester.tap(find.text('Save configuration'));
       await tester.pumpAndSettle();
       expect(repository.saved?['apiStyle'], 'openai-chat');
       expect(repository.saved?['model'], 'gpt-5.4');
       expect(repository.saved?['reasoning'], 'high');
+      expect(repository.saved?['limits'], {
+        'dailyRequests': 2500,
+        'concurrentRequests': 20,
+        'maxRounds': 200,
+        'timeoutSeconds': 900,
+        'maxOutputTokens': 8192,
+      });
       expect(find.text('fixture-key'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -225,6 +250,7 @@ void main() {
         find.widgetWithText(TextField, 'API key'),
         'fixture-key',
       );
+      await tester.ensureVisible(find.text('Save configuration'));
       await tester.tap(find.text('Save configuration'));
       await tester.pumpAndSettle();
       expect(repository.saved?['model'], 'claude-opus-5-5');
@@ -271,8 +297,16 @@ void main() {
         find.widgetWithText(TextField, 'API key'),
         'never-persist-this-key',
       );
+      await tester.ensureVisible(find.text('Save configuration'));
       await tester.tap(find.text('Save configuration'));
       await tester.pumpAndSettle();
+      expect(repository.saved?['limits'], {
+        'dailyRequests': 0,
+        'concurrentRequests': 0,
+        'maxRounds': 0,
+        'timeoutSeconds': 0,
+        'maxOutputTokens': 0,
+      });
       expect(repository.saved?['apiStyle'], 'anthropic-messages');
       expect(repository.saved?['reasoning'], 'off');
       expect(repository.saved?['baseUrl'], 'https://api.anthropic.com/v1');

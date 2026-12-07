@@ -4558,5 +4558,77 @@
   "mcpCallBlocked": {
     "zh": "请先处理未确认的 MCP 调用。",
     "en": "Resolve the pending MCP call first."
+  },
+  "aiRuntimeLimits": {
+    "zh": "运行限额（仅对本配置生效）",
+    "en": "Runtime limits (this configuration only)"
+  },
+  "aiLimit_dailyRequests": {
+    "zh": "每日模型请求上限",
+    "en": "Daily model requests"
+  },
+  "aiLimit_concurrentRequests": {
+    "zh": "同时模型请求上限",
+    "en": "Concurrent model requests"
+  },
+  "aiLimit_maxRounds": {
+    "zh": "单次任务模型请求上限",
+    "en": "Model requests per task"
+  },
+  "aiLimit_timeoutSeconds": {
+    "zh": "单次模型请求超时（秒）",
+    "en": "Model request timeout (seconds)"
+  },
+  "aiLimit_maxOutputTokens": {
+    "zh": "单次最大输出 Tokens",
+    "en": "Maximum output tokens per request"
+  },
+  "aiAutoCompaction": {
+    "zh": "接近上下文容量时自动压缩模型历史，界面聊天记录仍保留。",
+    "en": "Model history is compressed automatically near the context window; visible messages are retained."
+  },
+  "aiLimitsZero": {
+    "zh": "0 表示不设置该项限额；输出为 0 时使用供应商默认值，协议要求指定输出时按上下文容量分配。每日次数按 UTC 日期计算，包含上下文压缩。",
+    "en": "0 disables the limit; output 0 uses provider defaults, or a context-based value when required by the protocol. Daily counts use UTC dates and include compression."
+  },
+  "aiDailyQuotaExceeded": {
+    "zh": "已达到此 AI 配置的每日请求上限，请在账号的 AI 配置中调整。",
+    "en": "This AI configuration's daily request quota was reached. Adjust it in Account."
+  },
+  "aiConcurrencyExceeded": {
+    "zh": "已达到此 AI 配置的同时请求上限，请等待现有请求完成或调整配置。",
+    "en": "This AI configuration's concurrency limit was reached. Wait or adjust the configuration."
+  },
+  "aiRoundQuotaExceeded": {
+    "zh": "已达到此 AI 配置的单次任务请求上限，请在账号的 AI 配置中调整。",
+    "en": "This AI configuration's per-task request quota was reached. Adjust it in Account."
+  },
+  "aiContextCapacityExceeded": {
+    "zh": "压缩后仍超过模型上下文容量，请检查模型的上下文配置或缩小请求。",
+    "en": "Context still exceeds the model window after compression. Check the configured context capacity or reduce the request."
+  },
+  "aiCompactionFailed": {
+    "zh": "对话上下文压缩失败，原始对话已保留，请重试。",
+    "en": "Context compression failed. The original conversation is retained. Retry the request."
+  },
+  "aiHistoryCompacted": {
+    "zh": "这条消息已合并到上下文摘要，请发送新消息以继续。",
+    "en": "This message has been merged into the context summary. Send a new message to continue."
+  },
+  "mcpRetry": {
+    "zh": "MCP 调用失败，是否重试？",
+    "en": "MCP call failed. Retry?"
+  },
+  "mcpRetryButton": {
+    "zh": "重试",
+    "en": "Retry"
+  },
+  "mcpRetryHelp": {
+    "zh": "重试会再次执行相同工具和参数。",
+    "en": "Retrying will call the same tool with the same arguments again."
+  },
+  "mcpRetryUnknown": {
+    "zh": "上次执行结果未确认；重试可能造成重复写入、发送或付费，请先核对外部服务。",
+    "en": "The previous outcome is unknown. Retrying may duplicate writes, messages or charges. Check the external service first."
   }
 }

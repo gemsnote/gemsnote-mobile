@@ -17,12 +17,19 @@ void main() {
   late List<Map<String, Object?>> confirmations;
   String? saved;
   bool approve = true, lost = false;
+  bool approveRetry = false, toolError = false;
+  String risk = 'write';
+  void Function()? onRetry;
   setUp(() {
     requests = [];
     confirmations = [];
     saved = null;
     approve = true;
     lost = false;
+    approveRetry = false;
+    toolError = false;
+    risk = 'write';
+    onRetry = null;
     channel = AiChannel(
       api: Api2Client(
         httpClient: MockClient((r) async {
@@ -52,7 +59,7 @@ void main() {
                   'description': 'test',
                   'inputSchema': {'type': 'object'},
                   'revision': revision,
-                  'risk': 'write',
+                  'risk': risk,
                   'identity': 'personal',
                 },
               ],
@@ -65,7 +72,10 @@ void main() {
             result = {
               'Call': {
                 'status': 'completed',
-                'result': {'text': 'safe result', 'isError': false},
+                'result': {
+                  'text': toolError ? 'tool failure' : 'safe result',
+                  'isError': toolError,
+                },
               },
             };
           }
@@ -96,6 +106,14 @@ void main() {
       },
       confirm: (details) async {
         confirmations.add(details);
+        if (details['operation'] == 'mcp_retry') {
+          if (approveRetry) {
+            lost = false;
+            toolError = false;
+          }
+          onRetry?.call();
+          return approveRetry;
+        }
         return approve;
       },
       notify: (_) {},
@@ -108,6 +126,125 @@ void main() {
     'revision': revision,
     'arguments': {'text': 'payload'},
   };
+  test(
+    'catalog discovery and reviewed reads need no prompts even in ask mode',
+    () async {
+      risk = 'read';
+      approve = false;
+      await mcp.load();
+      await mcp.execute(
+        'mcp_find_tools',
+        {'query': 'search'},
+        ask: true,
+        privateSources: [],
+      );
+      await mcp.execute('mcp_call_tool', args(), ask: true, privateSources: []);
+      expect(confirmations, isEmpty);
+      expect(requests.where((r) => r.url.path.endsWith('/calls')).length, 1);
+    },
+  );
+  test(
+    'private sources still require consent before a reviewed read',
+    () async {
+      risk = 'read';
+      approve = false;
+      await mcp.load();
+      await mcp.discover('', 0);
+      await expectLater(
+        mcp.execute(
+          'mcp_call_tool',
+          args(),
+          ask: true,
+          privateSources: ['private1'],
+        ),
+        throwsA(isA<ApiException>()),
+      );
+      expect(confirmations.single['privateNoteId'], 'private1');
+      expect(requests.where((r) => r.url.path.endsWith('/calls')), isEmpty);
+    },
+  );
+  for (final completedError in [false, true]) {
+    test(
+      'failed call prompts before retry, completedError=$completedError',
+      () async {
+        risk = 'read';
+        approveRetry = true;
+        toolError = completedError;
+        lost = !completedError;
+        await mcp.load();
+        await mcp.discover('', 0);
+        final result = await mcp.execute(
+          'mcp_call_tool',
+          args(),
+          ask: true,
+          privateSources: [],
+        );
+        expect(result['text'], 'safe result');
+        expect(confirmations.single['operation'], 'mcp_retry');
+        expect(confirmations.single['uncertain'], !completedError);
+        final calls = requests
+            .where((r) => r.url.path.endsWith('/calls'))
+            .toList();
+        expect(calls.length, 2);
+        expect(
+          jsonDecode(calls[0].body)['id'],
+          isNot(jsonDecode(calls[1].body)['id']),
+        );
+        expect(mcp.pending, isNull);
+      },
+    );
+  }
+  test('declining retry preserves an unknown receipt and blocks alternate attempts', () async {
+    risk = 'read';
+    lost = true;
+    await mcp.load();
+    await mcp.discover('', 0);
+    await expectLater(
+      mcp.execute('mcp_call_tool', args(), ask: true, privateSources: []),
+      throwsA(isA<ApiException>()),
+    );
+    expect(confirmations.single['operation'], 'mcp_retry');
+    expect(mcp.pending, isNotNull);
+    await expectLater(
+      mcp.execute('mcp_call_tool', args(), ask: true, privateSources: []),
+      throwsA(isA<ApiException>()),
+    );
+    expect(requests.where((r) => r.url.path.endsWith('/calls')).length, 1);
+  });
+  test(
+    'revoking tool selection during retry keeps the original receipt',
+    () async {
+      risk = 'read';
+      lost = true;
+      approveRetry = true;
+      onRetry = () => mcp.disabledTools.add('$id:write');
+      await mcp.load();
+      await mcp.discover('', 0);
+      await expectLater(
+        mcp.execute('mcp_call_tool', args(), ask: true, privateSources: []),
+        throwsA(isA<ApiException>()),
+      );
+      final calls = requests
+          .where((r) => r.url.path.endsWith('/calls'))
+          .toList();
+      expect(calls.length, 1);
+      expect(mcp.pending?['id'], jsonDecode(calls.single.body)['id']);
+    },
+  );
+  test('explicit retry consent also covers an uncertain write without a second ordinary prompt', () async {
+    lost = true;
+    approveRetry = true;
+    await mcp.load();
+    await mcp.discover('', 0);
+    await mcp.execute('mcp_call_tool', args(), ask: true, privateSources: []);
+    expect(confirmations.map((c) => c['operation']), [
+      'mcp_call_tool',
+      'mcp_retry',
+    ]);
+    expect(confirmations.last['uncertain'], true);
+    expect(confirmations.last['risk'], 'write');
+    expect(requests.where((r) => r.url.path.endsWith('/calls')).length, 2);
+  });
   test('writes require confirmation even in full mode; private sources each require consent', () async {
     await mcp.load();
     await mcp.discover('', 0);

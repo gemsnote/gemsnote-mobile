@@ -113,7 +113,6 @@ class Api2Client {
       token: token,
       query: query,
       body: body,
-      timeout: path == '/api2/ai/proxy' ? const Duration(minutes: 5) : null,
     );
   }
 
@@ -1904,9 +1903,11 @@ class Api2Client {
         request.headers['Content-Type'] = 'application/json';
         request.body = jsonEncode(body);
       }
-      response = await (() async => _readResponse(
-        await _send(request),
-      ))().timeout(timeout ?? requestTimeout);
+      final pendingResponse = (() async =>
+          _readResponse(await _send(request)))();
+      response = await (path == '/api2/ai/proxy'
+          ? pendingResponse
+          : pendingResponse.timeout(timeout ?? requestTimeout));
     } on TimeoutException {
       Cancellation.current?.check();
       throw ApiException(

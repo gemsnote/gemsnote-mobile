@@ -2331,4 +2331,58 @@ const messages = <String, (String, String)>{
     "The MCP result is unknown. Check the external service; do not automatically retry.",
   ),
   "mcpCallBlocked": ("请先处理未确认的 MCP 调用。", "Resolve the pending MCP call first."),
+  "aiRuntimeLimits": (
+    "运行限额（仅对本配置生效）",
+    "Runtime limits (this configuration only)",
+  ),
+  "aiLimit_dailyRequests": ("每日模型请求上限", "Daily model requests"),
+  "aiLimit_concurrentRequests": ("同时模型请求上限", "Concurrent model requests"),
+  "aiLimit_maxRounds": ("单次任务模型请求上限", "Model requests per task"),
+  "aiLimit_timeoutSeconds": ("单次模型请求超时（秒）", "Model request timeout (seconds)"),
+  "aiLimit_maxOutputTokens": (
+    "单次最大输出 Tokens",
+    "Maximum output tokens per request",
+  ),
+  "aiAutoCompaction": (
+    "接近上下文容量时自动压缩模型历史，界面聊天记录仍保留。",
+    "Model history is compressed automatically near the context window; visible messages are retained.",
+  ),
+  "aiLimitsZero": (
+    "0 表示不设置该项限额；输出为 0 时使用供应商默认值，协议要求指定输出时按上下文容量分配。每日次数按 UTC 日期计算，包含上下文压缩。",
+    "0 disables the limit; output 0 uses provider defaults, or a context-based value when required by the protocol. Daily counts use UTC dates and include compression.",
+  ),
+  "aiDailyQuotaExceeded": (
+    "已达到此 AI 配置的每日请求上限，请在账号的 AI 配置中调整。",
+    "This AI configuration's daily request quota was reached. Adjust it in Account.",
+  ),
+  "aiConcurrencyExceeded": (
+    "已达到此 AI 配置的同时请求上限，请等待现有请求完成或调整配置。",
+    "This AI configuration's concurrency limit was reached. Wait or adjust the configuration.",
+  ),
+  "aiRoundQuotaExceeded": (
+    "已达到此 AI 配置的单次任务请求上限，请在账号的 AI 配置中调整。",
+    "This AI configuration's per-task request quota was reached. Adjust it in Account.",
+  ),
+  "aiContextCapacityExceeded": (
+    "压缩后仍超过模型上下文容量，请检查模型的上下文配置或缩小请求。",
+    "Context still exceeds the model window after compression. Check the configured context capacity or reduce the request.",
+  ),
+  "aiCompactionFailed": (
+    "对话上下文压缩失败，原始对话已保留，请重试。",
+    "Context compression failed. The original conversation is retained. Retry the request.",
+  ),
+  "aiHistoryCompacted": (
+    "这条消息已合并到上下文摘要，请发送新消息以继续。",
+    "This message has been merged into the context summary. Send a new message to continue.",
+  ),
+  "mcpRetry": ("MCP 调用失败，是否重试？", "MCP call failed. Retry?"),
+  "mcpRetryButton": ("重试", "Retry"),
+  "mcpRetryHelp": (
+    "重试会再次执行相同工具和参数。",
+    "Retrying will call the same tool with the same arguments again.",
+  ),
+  "mcpRetryUnknown": (
+    "上次执行结果未确认；重试可能造成重复写入、发送或付费，请先核对外部服务。",
+    "The previous outcome is unknown. Retrying may duplicate writes, messages or charges. Check the external service first.",
+  ),
 };

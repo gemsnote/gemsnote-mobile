@@ -26,6 +26,16 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
       _base = TextEditingController(),
       _key = TextEditingController(),
       _limit = TextEditingController(text: '32768');
+  final _requestLimits = {
+    for (final key in [
+      'dailyRequests',
+      'concurrentRequests',
+      'maxRounds',
+      'timeoutSeconds',
+      'maxOutputTokens',
+    ])
+      key: TextEditingController(text: '0'),
+  };
   bool _busy = true, _default = false;
   Object? _error;
   String? _notice;
@@ -74,6 +84,9 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
     _base.text = _protocols.firstOrNull?['defaultBaseUrl']?.toString() ?? '';
     _key.clear();
     _limit.text = '32768';
+    for (final value in _requestLimits.values) {
+      value.text = '0';
+    }
     _default = false;
   }
 
@@ -124,6 +137,10 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
         'apiStyle': _style,
         'reasoning': _reasoning,
         'contextLimit': int.tryParse(_limit.text) ?? 0,
+        'limits': {
+          for (final entry in _requestLimits.entries)
+            entry.key: int.tryParse(entry.value.text) ?? -1,
+        },
         'default': _default,
         if (id != null) 'version': _editing!['version'],
         if (_key.text.isNotEmpty) 'apiKey': _key.text,
@@ -166,7 +183,14 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
   @override
   void dispose() {
     _channel?.dispose();
-    for (final c in [_label, _model, _base, _key, _limit]) {
+    for (final c in [
+      _label,
+      _model,
+      _base,
+      _key,
+      _limit,
+      ..._requestLimits.values,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -198,6 +222,10 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
                       _model.text = '${profile['model']}';
                       _base.text = '${profile['baseUrl']}';
                       _limit.text = '${profile['contextLimit']}';
+                      final limits = profile['limits'] as Map? ?? const {};
+                      for (final entry in _requestLimits.entries) {
+                        entry.value.text = '${limits[entry.key] ?? 0}';
+                      }
                       _default = profile['default'] == true;
                       _key.clear();
                     });
@@ -345,6 +373,22 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
           enabled: !_busy,
           keyboardType: TextInputType.number,
           decoration: InputDecoration(labelText: tr(context, 'aiContextLimit')),
+        ),
+        Text(tr(context, 'aiAutoCompaction')),
+        ExpansionTile(
+          title: Text(tr(context, 'aiRuntimeLimits')),
+          children: [
+            for (final entry in _requestLimits.entries)
+              TextField(
+                controller: entry.value,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: tr(context, 'aiLimit_${entry.key}'),
+                ),
+              ),
+            Text(tr(context, 'aiLimitsZero')),
+          ],
         ),
         SwitchListTile(
           title: Text(tr(context, 'aiDefault')),

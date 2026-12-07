@@ -117,6 +117,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     String title,
     Widget content, {
     bool review = false,
+    String? acceptLabel,
   }) async {
     if (!mounted || _run?.cancelled == true) return false;
     final result = await showDialog<bool>(
@@ -135,7 +136,10 @@ class _AiAssistantPageState extends State<AiAssistantPage>
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
-              review ? tr(ctx, 'aiAccept') : AppStrings.of(ctx).label('确定'),
+              acceptLabel ??
+                  (review
+                      ? tr(ctx, 'aiAccept')
+                      : AppStrings.of(ctx).label('确定')),
             ),
           ),
         ],
@@ -144,17 +148,42 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     return result == true && mounted && _run?.cancelled != true;
   }
 
-  Future<bool> _confirmMCP(AiJson details) => _confirm(
-    tr(context, 'mcpConfirm'),
-    SingleChildScrollView(
-      child: SelectableText(
-        '${tr(context, details['identity'] == 'public' ? 'mcpSharedIdentity' : 'mcpPersonalIdentity')}\n'
-        '${details['privateNoteId'] != null ? tr(context, 'mcpPrivateOutbound') : ''}\n'
-        '${const JsonEncoder.withIndent('  ').convert(details)}',
-        style: const TextStyle(fontSize: 12),
+  Future<bool> _confirmMCP(AiJson details) {
+    if (details['operation'] == 'mcp_retry') {
+      return _confirm(
+        tr(context, 'mcpRetry'),
+        SingleChildScrollView(
+          child: SelectableText(
+            [
+              '${details['service']} · ${details['tool']}',
+              if (details['code'] is String)
+                AppStrings.of(context)
+                    .errorMessage(ApiException(details['code'] as String)),
+              if (details['detail'] is String) details['detail'] as String,
+              if (details['uncertain'] == true && details['risk'] != 'read')
+                tr(context, 'mcpRetryUnknown'),
+              tr(context, 'mcpRetryHelp'),
+              const JsonEncoder.withIndent('  ').convert(details['arguments']),
+            ].join('\n'),
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+        acceptLabel: tr(context, 'mcpRetryButton'),
+      );
+    }
+    return _confirm(
+      tr(context, 'mcpConfirm'),
+      SingleChildScrollView(
+        child: SelectableText(
+          '${tr(context, details['identity'] == 'public' ? 'mcpSharedIdentity' : 'mcpPersonalIdentity')}\n'
+          '${details['privateNoteId'] != null ? tr(context, 'mcpPrivateOutbound') : ''}\n'
+          '${const JsonEncoder.withIndent('  ').convert(details)}',
+          style: const TextStyle(fontSize: 12),
+        ),
       ),
-    ),
-  );
+    );
+  }
+
   Future<void> _recoverMCP({bool acknowledge = false}) async {
     setState(() {
       _busy = true;
