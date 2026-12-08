@@ -193,7 +193,8 @@ class AiClientHarness {
         'messages': messages,
         'tools': [
           ...tools,
-          if (mcp?.selected.isNotEmpty ?? false) ...McpClient.definitions,
+          if ((mcp?.selected.isNotEmpty ?? false) && mcp?.blocked != true)
+            ...McpClient.definitions,
         ],
       });
       await check();

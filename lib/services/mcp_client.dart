@@ -235,7 +235,9 @@ class McpClient {
       );
       final receipt = AiChannel.object(response['Call']);
       if (receipt['status'] != 'completed' || receipt['result'] == null) {
-        throw const ApiException('mcpResultUnknown');
+        throw ApiException(
+          receipt['error'] == 'mcpTimeout' ? 'mcpTimeout' : 'mcpResultUnknown',
+        );
       }
       result = AiChannel.object(receipt['result']);
       await acknowledge();

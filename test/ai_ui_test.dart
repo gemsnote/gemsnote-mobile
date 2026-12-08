@@ -285,7 +285,7 @@ void main() {
       () => find.text('Harness completed').evaluate().isNotEmpty,
     );
     expect(repo.saves, 1);
-    expect(find.textContaining('修改前'), findsWidgets);
+    expect(find.textContaining('修改前'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('denying private read never sends its body to the proxy', (

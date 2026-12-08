@@ -42,6 +42,31 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   }
 
   final _input = TextEditingController();
+  final _conversationScroll = ScrollController();
+  bool _followConversation = true;
+  int? _activeDiffRow;
+  void _scrollToLatest() {
+    _followConversation = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _conversationScroll.hasClients) {
+        _conversationScroll.jumpTo(
+          _conversationScroll.position.maxScrollExtent,
+        );
+      }
+    });
+  }
+
+  void _trackScroll() {
+    if (!_conversationScroll.hasClients) return;
+    final atEnd =
+        _conversationScroll.position.maxScrollExtent -
+            _conversationScroll.offset <=
+        48;
+    if (atEnd != _followConversation && mounted) {
+      setState(() => _followConversation = atEnd);
+    }
+  }
+
   final _rows = <({bool user, String text})>[];
   AiChannel? _channel;
   AiClientHarness? _harness;
@@ -56,6 +81,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _conversationScroll.addListener(_trackScroll);
     _load();
   }
 
@@ -337,13 +363,15 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         review: true,
       );
     }
-    setState(
-      () => _rows.add((
+    setState(() {
+      _activeDiffRow = _rows.length;
+      _rows.add((
         user: false,
         text:
             '${tr(context, 'aiBefore')}:\n${before.title}\n${before.tags.join(', ')}\n${before.content}\n\n${tr(context, 'aiAfter')}:\n${after.title}\n${after.tags.join(', ')}\n${after.content}',
-      )),
-    );
+      ));
+    });
+    _scrollToLatest();
     await Future<void>.delayed(Duration.zero);
     return true;
   }
@@ -358,8 +386,19 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         widget.repository.notebooks(widget.session.account.cacheKey),
     loadNotes: () =>
         widget.repository.noteSummaries(widget.session.account.cacheKey),
-    save: (before, after) =>
-        widget.repository.saveClientAI(widget.session, before, after),
+    save: (before, after) async {
+      final saved = await widget.repository.saveClientAI(
+        widget.session,
+        before,
+        after,
+      );
+      final index = _activeDiffRow;
+      if (mounted && index != null && index < _rows.length) {
+        setState(() => _rows.removeAt(index));
+      }
+      _activeDiffRow = null;
+      return saved;
+    },
     create: (notebook, title, content, tags) async {
       final note = await widget.repository.createNote(
         widget.session,
@@ -384,7 +423,10 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     review: _review,
     authorize: _authorize,
     message: (text) {
-      if (mounted) setState(() => _rows.add((user: false, text: text)));
+      if (mounted) {
+        setState(() => _rows.add((user: false, text: text)));
+        if (_followConversation) _scrollToLatest();
+      }
     },
     check: () async {
       _run?.check();
@@ -414,11 +456,19 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       return;
     }
     final prompt = _input.text.trim();
+    final wasEditing = _editingRow != null;
     setState(() {
       _busy = true;
       _error = null;
     });
     _run = Cancellation();
+    if (!wasEditing) {
+      setState(() {
+        _rows.add((user: true, text: prompt));
+        _input.clear();
+      });
+      _scrollToLatest();
+    }
     try {
       if (_channel == null || _channel!.closed) await _load();
       _run!.check();
@@ -430,11 +480,20 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         _rows.removeRange(index, _rows.length);
         _editingRow = null;
       }
-      setState(() {
-        _rows.add((user: true, text: prompt));
-        _input.clear();
-      });
+      if (wasEditing) {
+        setState(() {
+          _rows.add((user: true, text: prompt));
+          _input.clear();
+        });
+        _scrollToLatest();
+      }
+      final repliesBefore = _rows.where((row) => !row.user).length;
       await _harness!.run(prompt, profile);
+      if (mounted && _rows.where((row) => !row.user).length == repliesBefore) {
+        setState(
+          () => _error = const ApiException('aiInvalidProviderResponse'),
+        );
+      }
       _changed = _changed || _harness!.changed;
     } on SyncCancelled {
       _harness = null;
@@ -457,6 +516,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     WidgetsBinding.instance.removeObserver(this);
     _channel?.dispose();
     _input.dispose();
+    _conversationScroll.dispose();
     super.dispose();
   }
 
@@ -505,55 +565,73 @@ class _AiAssistantPageState extends State<AiAssistantPage>
               ),
             ),
           Expanded(
-            child: ListView.builder(
-              itemCount: _rows.length,
-              itemBuilder: (context, index) {
-                final row = _rows[index];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: SelectableText(
-                          row.text,
-                          style: const TextStyle(fontSize: 13, height: 1.35),
-                        ),
+            child: Stack(
+              children: [
+                ListView.builder(
+                  controller: _conversationScroll,
+                  itemCount: _rows.length,
+                  itemBuilder: (context, index) {
+                    final row = _rows[index];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
                       ),
-                      if (row.user)
-                        IconButton(
-                          iconSize: 15,
-                          visualDensity: VisualDensity.compact,
-                          tooltip: AppStrings.of(context).label('编辑'),
-                          onPressed: _busy || _mcp?.pending != null
-                              ? null
-                              : () {
-                                  setState(() => _editingRow = index);
-                                  _input.text = row.text;
-                                },
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                      if (row.user)
-                        IconButton(
-                          iconSize: 15,
-                          visualDensity: VisualDensity.compact,
-                          tooltip: AppStrings.of(context).label('重试'),
-                          onPressed: _busy
-                              ? null
-                              : () {
-                                  _editingRow = index;
-                                  _input.text = row.text;
-                                  _send();
-                                },
-                          icon: const Icon(Icons.replay),
-                        ),
-                    ],
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: SelectableText(
+                              row.text,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                          if (row.user)
+                            IconButton(
+                              iconSize: 15,
+                              visualDensity: VisualDensity.compact,
+                              tooltip: AppStrings.of(context).label('编辑'),
+                              onPressed: _busy || _mcp?.pending != null
+                                  ? null
+                                  : () {
+                                      setState(() => _editingRow = index);
+                                      _input.text = row.text;
+                                    },
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                          if (row.user)
+                            IconButton(
+                              iconSize: 15,
+                              visualDensity: VisualDensity.compact,
+                              tooltip: AppStrings.of(context).label('重试'),
+                              onPressed: _busy
+                                  ? null
+                                  : () {
+                                      _editingRow = index;
+                                      _input.text = row.text;
+                                      _send();
+                                    },
+                              icon: const Icon(Icons.replay),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                if (!_followConversation)
+                  Positioned(
+                    right: 12,
+                    bottom: 12,
+                    child: FloatingActionButton.small(
+                      onPressed: _scrollToLatest,
+                      tooltip: AppStrings.of(context).label('最新'),
+                      child: const Icon(Icons.arrow_downward),
+                    ),
                   ),
-                );
-              },
+              ],
             ),
           ),
           const Divider(height: 1),
