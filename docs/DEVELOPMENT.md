@@ -558,9 +558,8 @@ Flutter 在工作区启动/恢复前台时读取队列，事件仅更新工具�
 先 claim 绑定服务器/用户缓存键，再在 SQLite 事务中验证目标笔记本、创建 dirty/new
 Markdown 笔记。重复 ID 返回原笔记，不覆盖后续编辑；最后 acknowledge 清除原生条目。
 确认忽略只清除队列，不写笔记。正文始终作为文本处理，不访问分享中的 URL。
-Android 图片、文件和多项接收已经实现；完整安全边界和 JVM 验证见
-[ANDROID_SHARING.md](ANDROID_SHARING.md)。iOS 已实现单项文本和 HTTP(S) 网页 Share Extension，
-图片、文件和多项接收仍待迁移，见 [IOS_SHARING.md](IOS_SHARING.md)。
+Android 与 iOS 的文本、图片、文件和多项接收均已实现；完整安全边界与平台验证见
+[分享接收与深链接](SHARING_AND_LINKS.md)。
 
 回归命令：
 

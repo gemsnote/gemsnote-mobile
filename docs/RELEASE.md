@@ -108,4 +108,4 @@ Flutter 功能迁移已完成，正式发布仍需按目标平台完成签名和
 - 配置正式深链接域名和服务端关联文件，验证实际域名的链接跳转。
 - Android 需验证签名 APK/AAB 及 GitHub Release 发布；iOS 需另行完成正式签名、归档和发布，当前 GitHub Actions 不包含 iOS 构建。
 
-测试命令与设备数据保留要求见 [DEVELOPMENT.md](DEVELOPMENT.md)，深链接配置见 [DEEP_LINKS.md](DEEP_LINKS.md)。
+测试命令与设备数据保留要求见 [DEVELOPMENT.md](DEVELOPMENT.md)，深链接配置见[分享接收与深链接](SHARING_AND_LINKS.md#深链接)。

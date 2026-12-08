@@ -22,5 +22,5 @@
 
 Android 签名构建与版本 tag 自动发布见 [docs/RELEASE.md](docs/RELEASE.md)。普通分支 push/PR 只运行检查与测试；iOS 正式发布仍待实现。
 
-界面、网络与存储均为独立的 Flutter 实现，没有复用 Leanote Android 客户端的代码；旧 Android 归档仅供对照，见删除前的 Git 提交 `bdd25d6`。
+界面、网络与存储均为独立的 Flutter 实现，没有复用 Leanote Android 客户端的代码。
 项目采用 GNU GPL v2（见 [LICENSE](LICENSE)），与 [Gemsnote 主仓库](https://github.com/gemsnote/gemsnote) 及其上游 Leanote 项目保持一致；修改和分发时请同时遵守这些项目的许可证要求。
