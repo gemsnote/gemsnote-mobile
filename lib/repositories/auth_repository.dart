@@ -114,6 +114,16 @@ class AuthRepository {
     return _sessions.read(_mcpPendingKey(s, noteId));
   }
 
+  Future<String?> readAIConversations(StoredSession s) async {
+    await _validateAIAccount(s);
+    return _sessions.read('ai-conversations:${s.account.cacheKey}');
+  }
+
+  Future<void> writeAIConversations(StoredSession s, String value) async {
+    await _validateAIAccount(s);
+    await _sessions.write('ai-conversations:${s.account.cacheKey}', value);
+  }
+
   Future<void> writeMCPPending(
     StoredSession s,
     String noteId,

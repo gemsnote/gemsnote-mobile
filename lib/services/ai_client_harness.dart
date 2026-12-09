@@ -32,7 +32,7 @@ class AiClientHarness {
     this.mcp,
   });
   final McpClient? mcp;
-  final String currentId;
+  String currentId;
   final Future<AiJson> Function(AiJson) request;
   final Future<Note> Function(String) loadNote;
   final Future<List<Notebook>> Function() loadBooks;
@@ -49,12 +49,50 @@ class AiClientHarness {
   final messages = <AiJson>[];
   final _read = <String, Note>{};
   final _references = <String>{};
-  final conversationId = List.generate(
+  String conversationId = List.generate(
     12,
     (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
   bool changed = false;
   int _compactedTurns = 0;
+
+  AiJson snapshot() => {
+    'conversationId': conversationId,
+    'messages': messages,
+    'readIDs': _references.toList(),
+    'compactedTurns': _compactedTurns,
+  };
+
+  void restore(AiJson state) {
+    final id = state['conversationId'];
+    if (id is String && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(id)) {
+      conversationId = id;
+    }
+    messages.clear();
+    messages.addAll(
+      (state['messages'] as List? ?? []).whereType<Map>().map(AiChannel.object),
+    );
+    _references.addAll((state['readIDs'] as List? ?? []).whereType<String>());
+    _compactedTurns = (state['compactedTurns'] as num?)?.toInt() ?? 0;
+    final completed = messages
+        .where((m) => m['role'] == 'tool')
+        .map((m) => m['tool_call_id'])
+        .toSet();
+    final interrupted = <AiJson>[];
+    for (final message in messages) {
+      for (final call
+          in (message['tool_calls'] as List? ?? []).whereType<Map>()) {
+        if (!completed.contains(call['id'])) {
+          interrupted.add({
+            'role': 'tool',
+            'tool_call_id': call['id'],
+            'content': '{"error":"interrupted; retry explicitly"}',
+          });
+        }
+      }
+    }
+    messages.addAll(interrupted);
+  }
 
   bool rewindToUser(int ordinal) {
     ordinal -= _compactedTurns;

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import '../core/api/api_exception.dart';
 
@@ -21,11 +22,11 @@ class AiAssistantPage extends StatefulWidget {
     super.key,
     required this.repository,
     required this.session,
-    required this.note,
+    this.note,
   });
   final AuthRepository repository;
   final StoredSession session;
-  final Note note;
+  final Note? note;
   @override
   State<AiAssistantPage> createState() => _AiAssistantPageState();
 }
@@ -33,6 +34,268 @@ class AiAssistantPage extends StatefulWidget {
 class _AiAssistantPageState extends State<AiAssistantPage>
     with WidgetsBindingObserver {
   McpClient? _mcp;
+  final _sessions = <AiJson>[];
+  String? _activeSession;
+  String _noteId = '';
+  String _noteTitle = '';
+  bool _sessionsLoaded = false;
+  Future<void> _saveQueue = Future.value();
+  Future<void> _localSaveQueue = Future.value();
+  String _label(String zh, String en) =>
+      Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
+
+  AiJson _newSession() => {
+    'id': _conversationId(),
+    'noteId': _noteId,
+    'noteTitle': _noteTitle,
+    'title': _label('新会话', 'New conversation'),
+    'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    'profile': _selected,
+    'messages': <AiJson>[],
+    'state': <String, Object?>{},
+  };
+  String _conversationId() => List.generate(
+    12,
+    (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  void _restoreConversation(AiJson item) {
+    _activeSession = item['id'] as String;
+    _noteId = item['noteId'] as String? ?? '';
+    _noteTitle = item['noteTitle'] as String? ?? '';
+    _rows.clear();
+    for (final raw in item['messages'] as List? ?? []) {
+      final row = AiChannel.object(raw);
+      _rows.add((
+        user: row['role'] == 'user',
+        text: row['text'] as String? ?? '',
+      ));
+    }
+    _selected = item['profile'] as String? ?? _selected;
+    if (!_profiles.any((p) => p['id'] == _selected)) {
+      _selected = _profiles.firstOrNull?['id'] as String?;
+    }
+    _harness = _createHarness();
+    final state = AiChannel.object(item['state']);
+    if (state.isNotEmpty) {
+      _harness!.restore(state);
+    }
+    _editingRow = null;
+    _activeDiffRow = null;
+    _mode = AiAuthorization.ask;
+    _scrollToLatest();
+  }
+
+  Future<void> _persistConversation() {
+    if (!_sessionsLoaded || _activeSession == null) return Future.value();
+    final item = _sessions.firstWhere((s) => s['id'] == _activeSession);
+    item['state'] = _harness?.snapshot() ?? item['state'];
+    item['messages'] = _rows
+        .map((r) => {'role': r.user ? 'user' : 'assistant', 'text': r.text})
+        .toList();
+    item['profile'] = _selected;
+    item['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+    if (_rows.any((r) => r.user)) {
+      item['title'] = String.fromCharCodes(
+        _rows.firstWhere((r) => r.user).text.split('\n').first.runes.take(40),
+      );
+    }
+    final encoded = jsonEncode(item);
+    final cache = jsonEncode({
+      'activeSessionId': _activeSession,
+      'sessions': _sessions,
+    });
+    final channel = _channel;
+    _localSaveQueue = _localSaveQueue
+        .then(
+          (_) => widget.repository.writeAIConversations(widget.session, cache),
+        )
+        .catchError((Object e) {
+          if (mounted) setState(() => _error = e);
+        });
+    final localSave = _localSaveQueue;
+    final savedItem = AiChannel.object(jsonDecode(encoded));
+    _saveQueue = _saveQueue.catchError((Object _) {}).then((_) async {
+      await localSave;
+      try {
+        await channel?.request(
+          '/api2/ai/client-sessions',
+          method: 'POST',
+          body: {
+            'id': savedItem['id'],
+            'noteId': savedItem['noteId'],
+            'title': savedItem['title'],
+            'snapshot': jsonDecode(encoded),
+          },
+        );
+      } on Object catch (e) {
+        if (mounted) setState(() => _error = e);
+      }
+    });
+    return _saveQueue;
+  }
+
+  Future<void> _loadConversations() async {
+    if (_sessionsLoaded) return;
+    try {
+      final raw = await widget.repository.readAIConversations(widget.session);
+      if (raw != null) {
+        final cache = AiChannel.object(jsonDecode(raw));
+        _sessions.addAll(
+          (cache['sessions'] as List? ?? []).map(AiChannel.object),
+        );
+        _activeSession = cache['activeSessionId'] as String?;
+      }
+    } on Object catch (_) {}
+    try {
+      final result = await _channel!.request('/api2/ai/client-sessions');
+      for (final raw in result['Sessions'] as List? ?? []) {
+        final entry = AiChannel.object(raw);
+        final snapshot = entry['snapshot'];
+        final item = AiChannel.object(
+          snapshot is String ? jsonDecode(snapshot) : snapshot,
+        );
+        item['id'] = entry['id'];
+        item['noteId'] = entry['noteId'];
+        item['noteTitle'] = entry['noteTitle'] ?? item['noteTitle'];
+        final index = _sessions.indexWhere((s) => s['id'] == item['id']);
+        if (index < 0) {
+          _sessions.add(item);
+        } else if (((item['updatedAt'] as num?) ?? 0) >
+            ((_sessions[index]['updatedAt'] as num?) ?? 0)) {
+          _sessions[index] = item;
+        }
+      }
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+    if (!mounted) return;
+    _sessionsLoaded = true;
+    if (_sessions.isEmpty) _sessions.add(_newSession());
+    var chosen =
+        _sessions.where((s) => s['id'] == _activeSession).firstOrNull ??
+        _sessions.first;
+    if (widget.note != null &&
+        (chosen['noteId'] as String? ?? '') != widget.note!.noteId) {
+      final useExisting = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(_label('当前笔记已切换', 'Current note changed')),
+          content: Text(
+            _label(
+              '将会话切换到当前笔记，还是新建会话？',
+              'Use the current note in this conversation, or start a new conversation?',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(_label('切换当前会话', 'Use current conversation')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(_label('新建会话', 'New conversation')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (useExisting == true) {
+        chosen['noteId'] = widget.note!.noteId;
+        chosen['noteTitle'] = widget.note!.title;
+      } else if (useExisting == false) {
+        chosen = _newSession();
+        _sessions.insert(0, chosen);
+      }
+    }
+    setState(() => _restoreConversation(chosen));
+  }
+
+  Future<void> _newConversation() async {
+    if (_busy || _mcp?.pending != null) return;
+    await _persistConversation();
+    if (!mounted) return;
+    final item = _newSession();
+    setState(() {
+      _sessions.insert(0, item);
+      _restoreConversation(item);
+    });
+    await _persistConversation();
+  }
+
+  Future<void> _showConversations() async {
+    if (_busy || _mcp?.pending != null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(_label('会话列表', 'Conversations')),
+          content: SizedBox(
+            width: 420,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final item in _sessions)
+                  ListTile(
+                    title: Text(item['title'] as String? ?? ''),
+                    subtitle: Text(
+                      (item['noteId'] as String? ?? '').isEmpty
+                          ? _label('未关联笔记', 'No linked note')
+                          : item['noteTitle'] as String? ??
+                                _label('笔记不可用', 'Note unavailable'),
+                    ),
+                    onTap: () async {
+                      await _persistConversation();
+                      if (!mounted || !dialogContext.mounted) return;
+                      setState(() => _restoreConversation(item));
+                      Navigator.pop(dialogContext);
+                    },
+                    trailing: IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () async {
+                        if (!await _confirm(
+                          _label(
+                            '删除此会话及其记录？',
+                            'Delete this conversation and its history?',
+                          ),
+                          const SizedBox.shrink(),
+                        )) {
+                          return;
+                        }
+                        try {
+                          await _saveQueue;
+                          await _channel!.request(
+                            '/api2/ai/client-sessions/${item['id']}',
+                            method: 'DELETE',
+                          );
+                          _sessions.remove(item);
+                          if (_sessions.isEmpty) _sessions.add(_newSession());
+                          if (item['id'] == _activeSession) {
+                            setState(
+                              () => _restoreConversation(_sessions.first),
+                            );
+                          }
+                          await _persistConversation();
+                          if (dialogContext.mounted) refresh(() {});
+                        } on Object catch (e) {
+                          if (mounted) setState(() => _error = e);
+                        }
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(_label('关闭', 'Close')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
@@ -80,6 +343,8 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   @override
   void initState() {
     super.initState();
+    _noteId = widget.note?.noteId ?? '';
+    _noteTitle = widget.note?.title ?? '';
     WidgetsBinding.instance.addObserver(this);
     _conversationScroll.addListener(_trackScroll);
     _load();
@@ -95,13 +360,26 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       _channel?.dispose();
       _channel = channel;
       final result = await channel.request('/api2/ai/profiles');
+      if (!mounted) return;
+      setState(() {
+        _profiles = (result['Profiles'] as List? ?? [])
+            .map(AiChannel.object)
+            .toList();
+        if (!_profiles.any((p) => p['id'] == _selected)) {
+          _selected =
+              (_profiles.where((p) => p['default'] == true).firstOrNull ??
+                      _profiles.firstOrNull)?['id']
+                  as String?;
+        }
+      });
+      await _loadConversations();
       final capabilities = await channel.request('/api2/ai/capabilities');
       if ((capabilities['MCP'] as Map?)?['Configured'] == true) {
         final mcp = McpClient(
           channel: channel,
           persist: (value) => widget.repository.writeMCPPending(
             widget.session,
-            widget.note.noteId,
+            'ai-conversations',
             value,
           ),
           confirm: _confirmMCP,
@@ -114,13 +392,17 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         mcp.restore(
           await widget.repository.readMCPPending(
             widget.session,
-            widget.note.noteId,
+            'ai-conversations',
           ),
         );
         await mcp.load();
         _mcp = mcp;
       }
       if (!mounted) return;
+      if (_harness != null) {
+        final state = _harness!.snapshot();
+        _harness = _createHarness()..restore(state);
+      }
       setState(() {
         _profiles = (result['Profiles'] as List? ?? [])
             .map(AiChannel.object)
@@ -377,7 +659,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   }
 
   AiClientHarness _createHarness() => AiClientHarness(
-    currentId: widget.note.noteId,
+    currentId: _noteId,
     mcp: _mcp,
     request: (body) =>
         _channel!.request('/api2/ai/proxy', method: 'POST', body: body),
@@ -426,6 +708,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       if (mounted) {
         setState(() => _rows.add((user: false, text: text)));
         if (_followConversation) _scrollToLatest();
+        _persistConversation();
       }
     },
     check: () async {
@@ -474,6 +757,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       _run!.check();
       final profile = _profiles.firstWhere((p) => p['id'] == _selected);
       _harness ??= _createHarness();
+      await _persistConversation();
       if (_editingRow case final int index) {
         final ordinal = _rows.take(index).where((row) => row.user).length;
         if (!_harness!.rewindToUser(ordinal)) throw StateError('aiInvalidTask');
@@ -500,6 +784,8 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
+      await _persistConversation();
+      _run = null;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -531,8 +817,29 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     },
     child: Scaffold(
       appBar: AppBar(
-        title: Text(tr(context, 'aiTitle')),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(tr(context, 'aiTitle')),
+            Text(
+              _noteId.isEmpty ? _label('未关联笔记', 'No linked note') : _noteTitle,
+              style: Theme.of(context).textTheme.bodySmall,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.add),
+            tooltip: _label('新建会话', 'New conversation'),
+            onPressed: _busy ? null : _newConversation,
+          ),
+          IconButton(
+            icon: const Icon(Icons.forum_outlined),
+            tooltip: _label('会话列表', 'Conversations'),
+            onPressed: _busy ? null : _showConversations,
+          ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: tr(context, 'aiModels'),
@@ -741,12 +1048,8 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                               return;
                             }
                             if (mounted) {
-                              setState(() {
-                                _selected = id;
-                                _harness = null;
-                                _editingRow = null;
-                                _rows.clear();
-                              });
+                              await _newConversation();
+                              if (mounted) setState(() => _selected = id);
                             }
                           },
                   ),

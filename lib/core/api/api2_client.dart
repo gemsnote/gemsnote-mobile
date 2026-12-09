@@ -144,7 +144,13 @@ class Api2Client {
         method == 'GET') {
       return;
     }
-    if ((path == '/api2/ai/profiles' || path == '/api2/ai/sessions') &&
+    if (method == 'DELETE' &&
+        RegExp(r'^/api2/ai/client-sessions/[a-fA-F0-9]{24}$').hasMatch(path)) {
+      return;
+    }
+    if ((path == '/api2/ai/profiles' ||
+            path == '/api2/ai/sessions' ||
+            path == '/api2/ai/client-sessions') &&
         (method == 'GET' || method == 'POST')) {
       return;
     }

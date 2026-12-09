@@ -33,6 +33,16 @@ class AiUiRepository implements AuthRepository {
   Note note;
   int saves = 0;
   bool offline = false;
+  String? conversationCache;
+  final conversations = <String, AiJson>{};
+  @override
+  Future<String?> readAIConversations(StoredSession _) async =>
+      conversationCache;
+  @override
+  Future<void> writeAIConversations(StoredSession _, String value) async {
+    conversationCache = value;
+  }
+
   final paths = <String>[], payloads = <AiJson>[];
   final session = StoredSession(
     account: Account(
@@ -51,7 +61,19 @@ class AiUiRepository implements AuthRepository {
         paths.add(r.url.path);
         if (offline) throw http.ClientException('offline');
         Object result;
-        if (r.url.path == '/api2/ai/capabilities') {
+        if (r.url.path == '/api2/ai/client-sessions') {
+          if (r.method == 'POST') {
+            final body = AiChannel.object(jsonDecode(r.body));
+            conversations[body['id'] as String] = body;
+            result = {'Ok': true};
+          } else {
+            result = {'Ok': true, 'Sessions': conversations.values.toList()};
+          }
+        } else if (r.url.path.startsWith('/api2/ai/client-sessions/') &&
+            r.method == 'DELETE') {
+          conversations.remove(r.url.path.split('/').last);
+          result = {'Ok': true};
+        } else if (r.url.path == '/api2/ai/capabilities') {
           result = {
             'AI': {'Configured': true},
             'MCP': {'Configured': false},
@@ -156,8 +178,9 @@ void main() {
   Future<AiUiRepository> open(
     WidgetTester tester, {
     bool private = false,
+    AiUiRepository? repository,
   }) async {
-    final repo = AiUiRepository(private: private);
+    final repo = repository ?? AiUiRepository(private: private);
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -188,6 +211,53 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
   }
+
+  testWidgets(
+    'newer local conversation survives server restore and can be deleted with confirmation',
+    (tester) async {
+      final repo = AiUiRepository();
+      const id = '507f1f77bcf86cd799439099';
+      final snapshot = {
+        'id': id,
+        'noteId': AiUiRepository.id,
+        'noteTitle': 'Original',
+        'title': 'Saved chat',
+        'updatedAt': 2000,
+        'profile': '507f1f77bcf86cd799439014',
+        'messages': [
+          {'role': 'user', 'text': 'Latest local message'},
+        ],
+        'state': {'conversationId': id, 'messages': []},
+      };
+      repo.conversationCache = jsonEncode({
+        'activeSessionId': id,
+        'sessions': [snapshot],
+      });
+      repo.conversations[id] = {
+        'id': id,
+        'noteId': AiUiRepository.id,
+        'snapshot': {
+          ...snapshot,
+          'updatedAt': 1000,
+          'messages': [
+            {'role': 'user', 'text': 'Old remote message'},
+          ],
+        },
+      };
+      await open(tester, repository: repo);
+      expect(find.text('Latest local message'), findsOneWidget);
+      expect(find.text('Old remote message'), findsNothing);
+      await tester.tap(find.byIcon(Icons.forum_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close).last);
+      await tester.pumpAndSettle();
+      expect(find.text('删除此会话及其记录？'), findsOneWidget);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(repo.conversations.containsKey(id), false);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'new layout has models and authorization below input, no legacy controls',

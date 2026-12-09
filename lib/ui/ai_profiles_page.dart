@@ -17,6 +17,23 @@ class AiProfilesPage extends StatefulWidget {
 }
 
 class _AiProfilesPageState extends State<AiProfilesPage> {
+  static const _providers = {
+    'OpenAI': ('openai-chat', 'https://api.openai.com/v1'),
+    'Claude': ('anthropic-messages', 'https://api.anthropic.com/v1'),
+    'Gemini': (
+      'openai-chat',
+      'https://generativelanguage.googleapis.com/v1beta/openai',
+    ),
+    'DeepSeek': ('openai-chat', 'https://api.deepseek.com'),
+    'Qwen': (
+      'openai-chat',
+      'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    ),
+    'MiniMax': ('openai-chat', 'https://api.minimax.io/v1'),
+    'GLM': ('openai-chat', 'https://open.bigmodel.cn/api/paas/v4'),
+    'OpenCode Go': ('openai-chat', 'https://opencode.ai/inference/go/v1'),
+    'Cline Pass': ('openai-chat', 'https://api.cline.bot/api/v1'),
+  };
   AiChannel? _channel;
   List<AiJson> _profiles = [], _protocols = [];
   String _style = '', _reasoning = '';
@@ -278,6 +295,30 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
           controller: _label,
           enabled: !_busy,
           decoration: InputDecoration(labelText: tr(context, 'aiLabel')),
+        ),
+        DropdownButtonFormField<String>(
+          initialValue: null,
+          decoration: InputDecoration(
+            labelText: Localizations.localeOf(context).languageCode == 'zh'
+                ? '供应商'
+                : 'Provider',
+          ),
+          items: [
+            for (final name in _providers.keys)
+              DropdownMenuItem(value: name, child: Text(name)),
+          ],
+          onChanged: _busy
+              ? null
+              : (name) {
+                  if (name == null) return;
+                  final p = _providers[name]!;
+                  setState(() {
+                    _style = p.$1;
+                    _base.text = p.$2;
+                    _model.clear();
+                    _reasoning = _levels.firstOrNull ?? '';
+                  });
+                },
         ),
         InputDecorator(
           decoration: InputDecoration(labelText: tr(context, 'aiProtocol')),
