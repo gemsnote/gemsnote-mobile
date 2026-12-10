@@ -19,6 +19,7 @@ class NoteReaderPage extends StatefulWidget {
     this.onAI,
     this.onTogglePrivate,
     this.onSharedOrganize,
+    this.sharedBy,
     this.loadSharing,
     this.loadCachedSharing,
     this.onManageSharing,
@@ -47,6 +48,7 @@ class NoteReaderPage extends StatefulWidget {
   final Future<bool> Function()? onAI;
   final Future<void> Function()? onTogglePrivate;
   final Future<void> Function()? onSharedOrganize;
+  final String? sharedBy;
   final Future<List<String>> Function()? loadSharing;
   final Future<List<String>> Function()? loadCachedSharing;
   final Future<void> Function()? onManageSharing;
@@ -256,8 +258,8 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
           ],
           if (widget.readOnly && widget.onSharedOrganize != null)
             IconButton(
-              tooltip: tr(context, 'moveCopyShared'),
-              icon: const Icon(Icons.drive_file_move_outline),
+              tooltip: tr(context, 'copySharedToMine'),
+              icon: const Icon(Icons.copy_outlined),
               onPressed: widget.onSharedOrganize,
             ),
           if (widget.readOnly && widget.onFiles != null)
@@ -440,6 +442,11 @@ class _NoteReaderPageState extends State<NoteReaderPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Metadata(note: note),
+          if (widget.sharedBy != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(tr(context, 'sharedFrom', [widget.sharedBy!])),
+            ),
           if (_recipients.isNotEmpty)
             Container(
               color: Theme.of(context).colorScheme.surfaceContainerHighest,

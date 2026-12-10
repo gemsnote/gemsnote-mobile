@@ -414,7 +414,17 @@ class Api2Client {
     if (result['User'] is! Map || (result['User'] as Map)['UserId'] != userId) {
       throw const ApiException('accountMismatch');
     }
-    return SharingNavigation.fromJson(_map(result['Sharing']));
+    final nav = _map(result['Sharing']);
+    final books = <Map<String, Object?>>[];
+    for (final owner in _map(result['SharedNotebooks'] ?? {}).entries) {
+      for (final book in owner.value as List? ?? []) {
+        final item = _map(book);
+        if (item['IsDefault'] != true) {
+          books.add({...item, 'OwnerUserId': owner.key});
+        }
+      }
+    }
+    return SharingNavigation.fromJson({...nav, 'SharedNotebooks': books});
   }
 
   Future<void> moveSharedNote({
@@ -423,14 +433,7 @@ class Api2Client {
     required String noteId,
     required String notebookId,
   }) async {
-    final result = await _requestJson(
-      server: server,
-      path: '/api2/shared/move',
-      method: 'POST',
-      token: token,
-      body: {'noteId': noteId, 'notebookId': notebookId},
-    );
-    if (result['Ok'] != true) throw const ApiException('moveFailed');
+    throw const ApiException('sharedCopyOnly');
   }
 
   Future<List<Map<String, Object?>>> shareMembers({
@@ -1241,6 +1244,7 @@ class Api2Client {
       throw const ApiException('invalidSharedSnapshot');
     }
     final result = <SharedNote>[];
+    final notebooks = <Map<String, Object?>>[];
     final files = <(String, String), SharedFile>{};
     final ids = <String>{};
     var received = 0;
@@ -1282,7 +1286,9 @@ class Api2Client {
           } on FormatException {
             throw const ApiException('invalidSharedSnapshot');
           }
-        } else if (data['Kind'] != 'notebook') {
+        } else if (data['Kind'] == 'notebook') {
+          notebooks.add(_map(data['Notebook']));
+        } else {
           throw const ApiException('invalidSharedSnapshot');
         }
       }
@@ -1319,7 +1325,12 @@ class Api2Client {
       return order == 0 ? a.note.noteId.compareTo(b.note.noteId) : order;
     });
     if (snapshot['Sharing'] is Map) {
-      onNavigation?.call(SharingNavigation.fromJson(_map(snapshot['Sharing'])));
+      onNavigation?.call(
+        SharingNavigation.fromJson({
+          ..._map(snapshot['Sharing']),
+          'SharedNotebooks': notebooks,
+        }),
+      );
     }
     return result;
   }
@@ -1351,6 +1362,7 @@ class Api2Client {
     required String token,
     required SharedNote shared,
     required String notebookId,
+    Map<String, Object?> policy = const {},
   }) async {
     final data = await _requestFormJson(
       server: server,
@@ -1360,6 +1372,7 @@ class Api2Client {
         'noteIds[0]': shared.note.noteId,
         'notebookId': notebookId,
         'fromUserId': shared.note.userId,
+        for (final entry in policy.entries) entry.key: '${entry.value}',
       },
     );
     if (data['Ok'] != true || data['Item'] is! List) {
@@ -1368,9 +1381,52 @@ class Api2Client {
     final items = data['Item'] as List;
     if (items.length != 1 ||
         _map(items.single)['UserId'] == shared.note.userId ||
-        _map(items.single)['NotebookId'] != notebookId) {
+        (policy['copyMode'] != 'update' &&
+            _map(items.single)['NotebookId'] != notebookId)) {
       throw const ApiException('copySharedFailed');
     }
+  }
+
+  Future<List<Map<String, Object?>>> sharedCopyTargets({
+    required Uri server,
+    required String token,
+    required String ownerId,
+    required String sourceId,
+    required String kind,
+  }) async {
+    final result = await _requestJson(
+      server: server,
+      path: '/api2/share/copyTargets',
+      method: 'POST',
+      token: token,
+      body: {'ownerId': ownerId, 'sourceId': sourceId, 'kind': kind},
+    );
+    if (result['Ok'] != true || result['Targets'] is! List) {
+      throw const ApiException('invalidResponse');
+    }
+    return (result['Targets'] as List).map(_map).toList();
+  }
+
+  Future<Map<String, Object?>> notebookSharing({
+    required Uri server,
+    required String token,
+    required String action,
+    required Map<String, Object?> body,
+  }) async {
+    if (!{'share', 'unshare', 'shareMembers', 'copyShared'}.contains(action)) {
+      throw const ApiException('invalidRequest');
+    }
+    final result = await _requestJson(
+      server: server,
+      path: '/api2/notebook/$action',
+      method: 'POST',
+      token: token,
+      body: body,
+    );
+    if (result['Ok'] != true) {
+      throw ApiException(result['Msg']?.toString() ?? 'copySharedFailed');
+    }
+    return result;
   }
 
   Future<Uint8List> sharedFile({

@@ -1161,32 +1161,7 @@ class AuthRepository {
     SharedNote shared,
     String notebookId,
   ) async {
-    final books = await _database.notebooks(session.account.cacheKey);
-    final target = books
-        .where((b) => b.notebookId == notebookId && !b.isDeleted)
-        .firstOrNull;
-    if (target == null || target.usn <= 0) {
-      throw const ApiException('notebookNotSynced');
-    }
-    if (shared.note.userId == session.account.userId) {
-      throw const ApiException('noAuth');
-    }
-    await _api.moveSharedNote(
-      server: session.account.server,
-      token: session.token,
-      noteId: shared.note.noteId,
-      notebookId: notebookId,
-    );
-    final previous = await sharingNavigation(session);
-    await _database.setAccountMetadata(
-      session.account.cacheKey,
-      'sharing',
-      SharingNavigation(
-        recipients: previous.recipients,
-        suggestions: previous.suggestions,
-        placements: {...previous.placements, shared.note.noteId: notebookId},
-      ).toJson(),
-    );
+    throw const ApiException('sharedCopyOnly');
   }
 
   Future<Map<String, Object?>> queueVerification(
@@ -1250,8 +1225,9 @@ class AuthRepository {
   Future<void> copySharedNote(
     StoredSession session,
     SharedNote shared,
-    String notebookId,
-  ) async {
+    String notebookId, {
+    Map<String, Object?> policy = const {},
+  }) async {
     if (shared.note.userId == session.account.userId) {
       throw StateError('sharedCopyOwner');
     }
@@ -1266,8 +1242,37 @@ class AuthRepository {
       token: session.token,
       shared: shared,
       notebookId: notebookId,
+      policy: policy,
     );
     await synchronize(session);
+  }
+
+  Future<List<Map<String, Object?>>> sharedCopyTargets(
+    StoredSession session,
+    String ownerId,
+    String sourceId,
+    String kind,
+  ) => _api.sharedCopyTargets(
+    server: session.account.server,
+    token: session.token,
+    ownerId: ownerId,
+    sourceId: sourceId,
+    kind: kind,
+  );
+
+  Future<Map<String, Object?>> notebookSharing(
+    StoredSession session,
+    String action,
+    Map<String, Object?> body,
+  ) async {
+    final result = await _api.notebookSharing(
+      server: session.account.server,
+      token: session.token,
+      action: action,
+      body: body,
+    );
+    if (action == 'copyShared') await synchronize(session);
+    return result;
   }
 
   Future<Uint8List?> cachedSharedFile(
@@ -1623,26 +1628,8 @@ class AuthRepository {
         .toList();
   }
 
-  Future<List<Note>> _placedSharedNotes(String accountId) async {
-    final nav = SharingNavigation.fromJson(
-      await _database.accountMetadata(accountId, 'sharing'),
-    );
-    if (nav.placements.isEmpty) return [];
-    final books = (await _database.notebooks(accountId))
-        .where((b) => !b.isDeleted)
-        .map((b) => b.notebookId)
-        .toSet();
-    final shared = await _database.cachedSharedNotes(accountId);
-    return shared
-        .where((s) => books.contains(nav.placements[s.note.noteId]))
-        .map(
-          (s) => s.note.copyWith(
-            notebookId: nav.placements[s.note.noteId],
-            isShared: true,
-          ),
-        )
-        .toList();
-  }
+  // Historical personal placements must not leak received shares into owned notebooks.
+  Future<List<Note>> _placedSharedNotes(String accountId) async => [];
 
   Future<Account> cachedProfile(StoredSession session) =>
       _database.cachedProfile(session.account);

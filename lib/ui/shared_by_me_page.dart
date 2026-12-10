@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../domain/models/note.dart';
+import '../domain/models/notebook.dart';
 import '../domain/models/sharing_navigation.dart';
 import '../repositories/auth_repository.dart';
 import '../l10n/app_strings.dart';
@@ -22,6 +23,7 @@ class SharedByMePage extends StatefulWidget {
 class _SharedByMePageState extends State<SharedByMePage> {
   SharingNavigation _navigation = const SharingNavigation();
   List<Note> _notes = [];
+  List<Notebook> _books = [];
   bool _loading = false;
   String? _error;
   @override
@@ -41,10 +43,14 @@ class _SharedByMePageState extends State<SharedByMePage> {
       final notes = await widget.repository.notes(
         widget.session.account.cacheKey,
       );
+      final books = await widget.repository.notebooks(
+        widget.session.account.cacheKey,
+      );
       if (!mounted) return;
       setState(() {
         _navigation = cached;
         _notes = notes.where((n) => !n.isShared).toList();
+        _books = books;
       });
       final fresh = await widget.repository.sharingNavigation(
         widget.session,
@@ -97,7 +103,9 @@ class _SharedByMePageState extends State<SharedByMePage> {
                         trailing: Text('${recipient.noteIds.length}'),
                         children: [
                           for (final note in _notes.where(
-                            (n) => recipient.noteIds.contains(n.noteId),
+                            (n) =>
+                                (recipient.directNoteIds ?? recipient.noteIds)
+                                    .contains(n.noteId),
                           ))
                             ListTile(
                               title: Text(note.title),
@@ -109,6 +117,7 @@ class _SharedByMePageState extends State<SharedByMePage> {
                                 if (mounted) await _load();
                               },
                             ),
+                          ..._sharedBooks(recipient),
                           if (recipient.noteIds.any(
                             (id) => !_notes.any((n) => n.noteId == id),
                           ))
@@ -124,4 +133,55 @@ class _SharedByMePageState extends State<SharedByMePage> {
       ],
     ),
   );
+
+  List<Widget> _sharedBooks(SharingRecipient recipient) {
+    final books = _books
+        .where((b) => recipient.notebookIds.contains(b.notebookId))
+        .toList();
+    final ids = books.map((b) => b.notebookId).toSet();
+    Widget branch(Notebook book, Set<String> ancestors) {
+      final path = {...ancestors, book.notebookId};
+      final notes = _notes
+          .where(
+            (n) =>
+                n.notebookId == book.notebookId &&
+                recipient.noteIds.contains(n.noteId),
+          )
+          .toList();
+      return ExpansionTile(
+        key: ValueKey('${recipient.userId}:${book.notebookId}'),
+        leading: const Icon(Icons.folder_shared_outlined),
+        title: Text(book.title),
+        trailing: Text('${notes.length}'),
+        children: [
+          for (final child in books.where(
+            (b) =>
+                b.parentNotebookId == book.notebookId &&
+                !path.contains(b.notebookId),
+          ))
+            branch(child, path),
+          for (final note in notes)
+            ListTile(
+              title: Text(note.title),
+              subtitle: Text(
+                '${note.isMarkdown ? 'MD' : 'RT'} ${note.updatedTime}',
+              ),
+              onTap: () async {
+                await widget.openNote(note);
+                if (mounted) await _load();
+              },
+            ),
+        ],
+      );
+    }
+
+    return [
+      for (final book in books.where(
+        (b) =>
+            !ids.contains(b.parentNotebookId) ||
+            b.parentNotebookId == b.notebookId,
+      ))
+        branch(book, {}),
+    ];
+  }
 }

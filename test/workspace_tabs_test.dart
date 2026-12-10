@@ -95,9 +95,14 @@ void main() {
         ),
       );
       Future<void> settle() async {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 100)),
-        );
+        // Widget rebuilds can start another SQLite read. Drain both the real
+        // database work and the frame it schedules before checking tab data.
+        for (var i = 0; i < 3; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
         await tester.pumpAndSettle();
       }
 

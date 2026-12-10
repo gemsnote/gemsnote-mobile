@@ -155,6 +155,8 @@ const errorMessageKeys = <String, String>{
   "tagSyncCursorStalled": "errorSyncCursor",
   "serverSyncStateReset": "errorSyncCursor",
   "copySharedFailed": "errorSharing",
+  "sharedCopyExists": "sharedCopyExists",
+  "sharedCopyOnly": "sharedCopyOnly",
   "moveFailed": "errorSharing",
   "sharedProtocolUnsupported": "errorSharing",
   "unavailable": "errorNative",

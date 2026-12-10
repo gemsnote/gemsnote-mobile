@@ -66,54 +66,26 @@ void main() {
     return AuthRepository(api, db, MemorySessions(), SyncCoordinator(api, db));
   }
 
-  test('move uses original server IDs and only changes recipient placement; revoked cache vanishes', () async {
-    final repo = repository(
-      MockClient((req) async {
-        expect(req.url.path, '/api2/shared/move');
-        expect(req.method, 'POST');
-        expect(req.headers['authorization'], 'Bearer secret');
-        expect(jsonDecode(req.body), {'noteId': noteId, 'notebookId': bookId});
-        return http.Response('{"Ok":true}', 200);
-      }),
-    );
-    await repo.moveSharedNote(session, shared, bookId);
-    final displayed = (await repo.notes(
-      account.cacheKey,
-      notebookId: bookId,
-    )).single;
-    expect(displayed.noteId, noteId);
-    expect(displayed.isShared, true);
-    expect(displayed.userId, owner);
-    expect((await repo.notebooks(account.cacheKey)).single.numberNotes, 1);
-    expect(await db.notes(account.cacheKey), isEmpty);
-    expect(await db.dirtyNotes(account.cacheKey), isEmpty);
-    expect(
-      (await db.cachedSharedNotes(account.cacheKey)).single.note.notebookId,
-      isNot(bookId),
-    );
-    expect(await repo.notes('other-server#$user'), isEmpty);
-    await db.replaceSharedSnapshot(account.cacheKey, []);
-    expect(await repo.notes(account.cacheKey), isEmpty);
-    expect((await repo.notebooks(account.cacheKey)).single.numberNotes, 0);
-  });
-  test('failed move retains placement and unsynced destinations never request server', () async {
+  test('received shares cannot move or leak historical placements into owned notebooks', () async {
     var calls = 0;
     final repo = repository(
-      MockClient((req) async {
+      MockClient((request) async {
         calls++;
-        return http.Response('{"Ok":false,"Msg":"noPermission"}', 403);
+        return http.Response('{}', 200);
       }),
     );
+    await db.setAccountMetadata(account.cacheKey, 'sharing', {
+      'Placements': {noteId: bookId},
+    });
     await expectLater(
       repo.moveSharedNote(session, shared, bookId),
-      throwsA(isA<ApiException>()),
+      throwsA(
+        isA<ApiException>().having((e) => e.code, 'code', 'sharedCopyOnly'),
+      ),
     );
-    expect((await repo.sharingNavigation(session)).placements, isEmpty);
-    await expectLater(
-      repo.moveSharedNote(session, shared, '507f1f77bcf86cd799439099'),
-      throwsA(isA<ApiException>()),
-    );
-    expect(calls, 1);
+    expect(calls, 0);
+    expect(await repo.notes(account.cacheKey, notebookId: bookId), isEmpty);
+    expect((await repo.notebooks(account.cacheKey)).single.numberNotes, 0);
   });
   test('profile verification survives restore and account switching, keeps old email', () async {
     expect((await db.activeAccount())!.verified, true);

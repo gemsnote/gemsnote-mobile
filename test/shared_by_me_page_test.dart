@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gemsnote/domain/models/account.dart';
 import 'package:gemsnote/domain/models/note.dart';
+import 'package:gemsnote/domain/models/notebook.dart';
 import 'package:gemsnote/domain/models/sharing_navigation.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/ui/shared_by_me_page.dart';
@@ -11,6 +12,8 @@ import 'package:gemsnote/ui/note_reader_page.dart';
 
 class OutgoingRepository implements AuthRepository {
   bool offline = false;
+  @override
+  Future<List<Notebook>> notebooks(String accountId) async => [];
   @override
   Future<SharingNavigation> sharingNavigation(
     StoredSession session, {

@@ -1,5 +1,6 @@
 import '../core/async/cancellation.dart';
 import 'note_sharing_dialog.dart';
+import 'notebook_sharing_dialog.dart';
 import 'shared_by_me_page.dart';
 import 'note_creation_dialog.dart';
 import 'notebook_conflict_dialog.dart';
@@ -2592,6 +2593,16 @@ class _WorkspacePageState extends State<WorkspacePage>
                               _editNotebook(parentId: notebook.notebookId);
                             }
                             if (action == 'move') _moveNotebook(notebook);
+                            if (action == 'share') {
+                              showDialog<void>(
+                                context: context,
+                                builder: (_) => NotebookSharingDialog(
+                                  repository: widget.repository,
+                                  session: widget.session,
+                                  notebook: notebook,
+                                ),
+                              );
+                            }
                             if (action == 'private') _setBookPrivate(notebook);
                             if (action == 'delete') _deleteNotebook(notebook);
                             if (action == 'recoverCreation' ||
@@ -2626,6 +2637,11 @@ class _WorkspacePageState extends State<WorkspacePage>
                                       : 'setPrivate',
                                 ),
                               ),
+                            ),
+                            PopupMenuItem(
+                              value: 'share',
+                              enabled: notebook.usn > 0 && !notebook.isDirty,
+                              child: Text(tr(context, 'shareNotebook')),
                             ),
                             const PopupMenuDivider(),
                             PopupMenuItem(

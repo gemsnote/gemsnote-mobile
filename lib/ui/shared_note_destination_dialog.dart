@@ -23,7 +23,7 @@ class _SharedNoteDestinationDialogState
   String? _target;
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr(context, 'moveCopyShared')),
+    title: Text(tr(context, 'copySharedToMine')),
     content: SizedBox(
       width: 420,
       height: 340,
@@ -34,15 +34,6 @@ class _SharedNoteDestinationDialogState
       ),
     ),
     actions: [
-      TextButton(
-        onPressed: _target == null
-            ? null
-            : () => Navigator.pop(
-                context,
-                SharedNoteDestination(_target!, false),
-              ),
-        child: Text(tr(context, 'm0289')),
-      ),
       TextButton(
         onPressed: _target == null
             ? null

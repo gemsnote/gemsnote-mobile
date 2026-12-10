@@ -1876,7 +1876,27 @@ const messages = <String, (String, String)>{
     "不支持此 RTF 编码，请另存为 Unicode RTF 或 DOCX 后重试",
     "This RTF encoding is unsupported. Save as Unicode RTF or DOCX and retry.",
   ),
-  "moveCopyShared": ("移动 / 复制", "Move / Copy"),
+  "moveCopyShared": ("复制到我的笔记本", "Copy to my notebook"),
+  "copySharedToMine": ("复制到我的笔记本", "Copy to my notebook"),
+  "sharedCopyExists": ("此共享内容已有副本", "This shared content already has a copy"),
+  "sharedCopyUpdateWarning": (
+    "更新将覆盖旧副本的标题、正文、标签、格式和附件。笔记本内自行新增的内容会保留。",
+    "Updating replaces the copy’s title, content, tags, format and attachments. Locally added notebook items are kept.",
+  ),
+  "sharedCopyNew": ("复制新副本", "Create new copy"),
+  "sharedCopyUpdate": ("更新旧副本", "Update existing copy"),
+  "sharedCopyOnly": (
+    "收到的共享只能复制，不能移动。",
+    "Received shares can only be copied, not moved.",
+  ),
+  "shareNotebook": ("共享笔记本", "Share notebook"),
+  "stopNotebookSharing": (
+    "取消对该用户的笔记本共享？",
+    "Stop sharing this notebook with this user?",
+  ),
+  "sharedFrom": ("共享自：{0}", "Shared by: {0}"),
+  "includeSharedChildren": ("包含已有子笔记本", "Include existing subnotebooks"),
+  "sharedCopyNotebook": ("复制共享笔记本", "Copy shared notebook"),
   "sharedMoved": (
     "共享笔记已移到所选笔记本，原作者的笔记不变",
     "Shared note moved to your notebook. The original is unchanged.",

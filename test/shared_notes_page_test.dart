@@ -7,6 +7,7 @@ import 'package:gemsnote/domain/models/note.dart';
 import 'package:gemsnote/domain/models/notebook.dart';
 import 'package:gemsnote/ui/shared_note_destination_dialog.dart';
 import 'package:gemsnote/domain/models/shared_note.dart';
+import 'package:gemsnote/domain/models/sharing_navigation.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/ui/note_reader_page.dart';
 import 'package:gemsnote/ui/shared_notes_page.dart';
@@ -38,11 +39,25 @@ class SharedRepository implements AuthRepository {
   Future<void> copySharedNote(
     StoredSession session,
     SharedNote note,
-    String notebookId,
-  ) async {
+    String notebookId, {
+    Map<String, Object?> policy = const {},
+  }) async {
     expect(notebookId, 'target');
     copied++;
   }
+
+  @override
+  Future<SharingNavigation> sharingNavigation(
+    StoredSession session, {
+    bool refresh = false,
+  }) async => const SharingNavigation();
+  @override
+  Future<List<Map<String, Object?>>> sharedCopyTargets(
+    StoredSession session,
+    String ownerId,
+    String sourceId,
+    String kind,
+  ) async => [];
 
   bool deny = false;
   bool failList = false;
@@ -100,7 +115,7 @@ void main() {
     }),
   );
 
-  for (final copy in [false, true]) {
+  for (final copy in [true]) {
     testWidgets(
       'readonly reader organizes received note without edit: copy=$copy',
       (tester) async {
@@ -114,12 +129,12 @@ void main() {
         await tester.tap(find.text('Shared title'));
         await tester.pumpAndSettle();
         expect(find.byTooltip('编辑'), findsNothing);
-        await tester.tap(find.byTooltip('移动 / 复制'));
+        await tester.tap(find.byTooltip('复制到我的笔记本'));
         await tester.pumpAndSettle();
         expect(find.byType(SharedNoteDestinationDialog), findsOneWidget);
         await tester.tap(find.text('My notebook'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(copy ? '复制到我的笔记本' : '移动到笔记本'));
+        await tester.tap(find.widgetWithText(TextButton, '复制到我的笔记本'));
         await tester.pumpAndSettle();
         expect(repo.moved, copy ? 0 : 1);
         expect(repo.copied, copy ? 1 : 0);

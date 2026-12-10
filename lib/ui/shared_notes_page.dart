@@ -9,6 +9,9 @@ import '../repositories/auth_repository.dart';
 import 'note_reader_page.dart';
 import 'shared_files_page.dart';
 import 'shared_note_destination_dialog.dart';
+import 'shared_copy_confirmation.dart';
+import '../domain/models/sharing_navigation.dart';
+import 'notebook_target_picker.dart';
 
 class SharedNotesPage extends StatefulWidget {
   const SharedNotesPage({
@@ -30,6 +33,7 @@ class SharedNotesPage extends StatefulWidget {
 
 class _SharedNotesPageState extends State<SharedNotesPage> {
   List<SharedNote> _notes = [];
+  SharingNavigation _navigation = const SharingNavigation();
   bool _loading = false;
   bool _organizing = false;
   String? _opening;
@@ -55,30 +59,27 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
       );
       if (choice == null) return;
       setState(() => _opening = note.note.noteId);
-      if (choice.copy) {
-        await widget.repository.copySharedNote(
-          widget.session,
-          note,
-          choice.notebookId,
-        );
-      } else {
-        await widget.repository.moveSharedNote(
-          widget.session,
-          note,
-          choice.notebookId,
-        );
-      }
+      final policy = await confirmSharedCopy(
+        readerContext ?? context,
+        widget.repository,
+        widget.session,
+        note.note.userId,
+        note.note.noteId,
+        'note',
+      );
+      if (policy == null) return;
+      await widget.repository.copySharedNote(
+        widget.session,
+        note,
+        choice.notebookId,
+        policy: policy,
+      );
       if (readerContext != null && readerContext.mounted) {
         Navigator.pop(readerContext);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              trNow(context, choice.copy ? 'm0665' : 'sharedMoved'),
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(trNow(context, 'm0665'))));
       }
     } on Object catch (error) {
       if (readerContext != null && readerContext.mounted) {
@@ -126,8 +127,14 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
         widget.session,
         cachedOnly: _cachedOnly,
       );
+      final navigation = await widget.repository.sharingNavigation(
+        widget.session,
+      );
       if (mounted && generation == _generation) {
-        setState(() => _notes = notes);
+        setState(() {
+          _notes = notes;
+          _navigation = navigation;
+        });
         final initial = widget.initialNoteId;
         final target = initial == null
             ? null
@@ -176,6 +183,12 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
         context,
         MaterialPageRoute<void>(
           builder: (readerContext) => NoteReaderPage(
+            sharedBy:
+                _navigation.owners
+                    .where((u) => u.userId == note.note.userId)
+                    .firstOrNull
+                    ?.username ??
+                note.note.userId,
             onSharedOrganize: () =>
                 _moveOrCopy(note, readerContext: readerContext),
             note: content,
@@ -234,6 +247,173 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
     }
   }
 
+  Future<void> _copyNotebook(Map<String, Object?> book) async {
+    if (_organizing) return;
+    _organizing = true;
+    try {
+      final books = await widget.repository.notebooks(
+        widget.session.account.cacheKey,
+      );
+      if (!mounted) return;
+      String? destination;
+      final picked = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setState) => AlertDialog(
+            title: Text(tr(context, 'sharedCopyNotebook')),
+            content: SizedBox(
+              width: 420,
+              height: 340,
+              child: NotebookTargetPicker(
+                notebooks: books,
+                allowRoot: true,
+                selected: destination,
+                onSelected: (id) => setState(() => destination = id),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(tr(context, 'm0026')),
+              ),
+              FilledButton(
+                onPressed: destination == null
+                    ? null
+                    : () => Navigator.pop(context, true),
+                child: Text(tr(context, 'm0664')),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (picked != true || !mounted) return;
+      final owner = book['OwnerUserId'] as String,
+          id = book['NotebookId'] as String;
+      final policy = await confirmSharedCopy(
+        context,
+        widget.repository,
+        widget.session,
+        owner,
+        id,
+        'notebook',
+      );
+      if (policy == null) return;
+      await widget.repository.notebookSharing(widget.session, 'copyShared', {
+        'notebookId': id,
+        'ownerId': owner,
+        'parentNotebookId': destination,
+        'includeChildren': true,
+        ...policy,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(trNow(context, 'm0665'))));
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = AppStrings.snapshot(context).errorMessage(error),
+        );
+      }
+    } finally {
+      _organizing = false;
+    }
+  }
+
+  Widget _sharedTile(SharedNote shared) => ListTile(
+    title: Text(
+      shared.note.title.isEmpty ? tr(context, 'm0275') : shared.note.title,
+    ),
+    subtitle: Text(
+      '${shared.note.isMarkdown ? 'MD' : 'RT'} ${shared.note.updatedTime}',
+    ),
+    trailing: _opening == shared.note.noteId
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(),
+          )
+        : IconButton(
+            tooltip: tr(context, 'copySharedToMine'),
+            icon: const Icon(Icons.copy_outlined),
+            onPressed: _opening == null ? () => _moveOrCopy(shared) : null,
+          ),
+    onTap: _opening == null ? () => _open(shared) : null,
+  );
+
+  List<Widget> _sharingTree() {
+    final owners = {
+      for (final owner in _navigation.owners) owner.userId: owner.username,
+    };
+    for (final note in _notes) {
+      owners.putIfAbsent(note.note.userId, () => note.note.userId);
+    }
+    for (final book in _navigation.sharedNotebooks) {
+      final id = book['OwnerUserId'] as String;
+      owners.putIfAbsent(id, () => id);
+    }
+    return [
+      for (final owner in owners.entries)
+        Builder(
+          builder: (context) {
+            final books = _navigation.sharedNotebooks
+                .where((b) => b['OwnerUserId'] == owner.key)
+                .toList();
+            final ids = books.map((b) => b['NotebookId']).toSet();
+            Widget branch(Map<String, Object?> book, Set<Object?> ancestors) {
+              final id = book['NotebookId'];
+              final path = {...ancestors, id};
+              return ExpansionTile(
+                key: ValueKey('shared-book:$id'),
+                leading: const Icon(Icons.folder_shared_outlined),
+                title: Text(book['Title'] as String),
+                trailing: IconButton(
+                  tooltip: tr(context, 'sharedCopyNotebook'),
+                  icon: const Icon(Icons.copy_outlined),
+                  onPressed: () => _copyNotebook(book),
+                ),
+                children: [
+                  for (final child in books.where(
+                    (b) =>
+                        b['ParentNotebookId'] == id &&
+                        !path.contains(b['NotebookId']),
+                  ))
+                    branch(child, path),
+                  for (final note in _notes.where(
+                    (n) =>
+                        n.note.userId == owner.key && n.note.notebookId == id,
+                  ))
+                    _sharedTile(note),
+                ],
+              );
+            }
+
+            return ExpansionTile(
+              key: ValueKey('shared-owner:${owner.key}'),
+              initiallyExpanded: true,
+              title: Text(owner.value),
+              trailing: Text(
+                '${_notes.where((n) => n.note.userId == owner.key).length}',
+              ),
+              children: [
+                for (final book in books.where(
+                  (b) =>
+                      !ids.contains(b['ParentNotebookId']) ||
+                      b['ParentNotebookId'] == b['NotebookId'],
+                ))
+                  branch(book, {}),
+                for (final note in _notes.where(
+                  (n) =>
+                      n.note.userId == owner.key &&
+                      !ids.contains(n.note.notebookId),
+                ))
+                  _sharedTile(note),
+              ],
+            );
+          },
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -281,35 +461,7 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
                         : tr(context, 'm0236'),
                   ),
                 )
-              : ListView.builder(
-                  itemCount: _notes.length,
-                  itemBuilder: (context, index) {
-                    final shared = _notes[index];
-                    return ListTile(
-                      title: Text(
-                        shared.note.title.isEmpty
-                            ? tr(context, 'm0275')
-                            : shared.note.title,
-                      ),
-                      subtitle: Text(
-                        '${shared.note.isMarkdown ? 'MD' : 'RT'} ${shared.note.updatedTime}\n${tr(context, 'm0382', [shared.note.userId])}',
-                      ),
-                      trailing: _opening == shared.note.noteId
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(),
-                            )
-                          : IconButton(
-                              tooltip: tr(context, 'moveCopyShared'),
-                              onPressed: _opening == null
-                                  ? () => _moveOrCopy(shared)
-                                  : null,
-                              icon: const Icon(Icons.drive_file_move_outline),
-                            ),
-                      onTap: _opening == null ? () => _open(shared) : null,
-                    );
-                  },
-                ),
+              : ListView(children: _sharingTree()),
         ),
       ],
     ),
