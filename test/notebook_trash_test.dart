@@ -121,6 +121,10 @@ void main() {
   testWidgets(
     'empty trash requires confirmation and preserves the list on failure',
     (tester) async {
+      tester.view.physicalSize = const Size(600, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final repo = TrashRepository();
       await tester.pumpWidget(
         MaterialApp(
@@ -138,14 +142,22 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, '取消'));
       await tester.pumpAndSettle();
       expect(repo.emptyCalls, 0);
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
       expect(find.text('Folder'), findsOneWidget);
+      await tester.tapAt(const Offset(550, 300));
+      await tester.pumpAndSettle();
       repo.failEmpty = true;
       await tester.tap(find.byTooltip('清空回收站'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '确定'));
       await tester.pumpAndSettle();
       expect(repo.emptyCalls, 1);
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
       expect(find.text('Folder'), findsOneWidget);
+      await tester.tapAt(const Offset(550, 300));
+      await tester.pumpAndSettle();
       repo.failEmpty = false;
       await tester.tap(find.byTooltip('清空回收站'));
       await tester.pumpAndSettle();
@@ -155,9 +167,52 @@ void main() {
       expect(find.text('Folder'), findsNothing);
     },
   );
+  testWidgets('wide trash keeps notebook hierarchy outside the note list', (
+    tester,
+  ) async {
+    final repo = TrashRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NotebookTrashPage(
+          repository: repo,
+          session: StoredSession(account: account, token: 'fixture'),
+          openNote: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsNothing);
+    expect(find.text('Folder'), findsOneWidget);
+    expect(find.text('Child'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('trash-book-root')));
+    await tester.pumpAndSettle();
+    expect(find.text('Child'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('trash-book-child')));
+    await tester.pumpAndSettle();
+    final notes = find.byKey(const ValueKey('trash-note-list'));
+    expect(
+      find.descendant(of: notes, matching: find.text('Archived note')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: notes, matching: find.text('Folder')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: notes, matching: find.text('Child')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('trash-book-root')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('trash-book-child')), findsNothing);
+  });
   testWidgets(
     'trash opens notebooks as a tree and confirms restoring a whole notebook',
     (tester) async {
+      tester.view.physicalSize = const Size(600, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final repo = TrashRepository();
       String? opened;
       await tester.pumpWidget(
@@ -172,9 +227,25 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
       expect(find.text('Folder'), findsOneWidget);
+      await tester.tapAt(const Offset(550, 300));
+      await tester.pumpAndSettle();
       expect(find.text('Archived note'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('trash-note-list')),
+          matching: find.byIcon(Icons.folder_outlined),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Folder'));
+      await tester.pumpAndSettle();
+      expect(find.text('Child'), findsNothing);
+      await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
       expect(find.text('Child'), findsOneWidget);
       await tester.tap(find.text('Child'));

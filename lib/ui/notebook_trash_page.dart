@@ -24,6 +24,8 @@ class _NotebookTrashPageState extends State<NotebookTrashPage> {
   List<Notebook> _books = [];
   List<Note> _notes = [];
   Notebook? _current;
+  final Set<String> _expanded = {};
+  bool _trashExpanded = true;
   bool _busy = false;
   String? _error;
   @override
@@ -41,6 +43,10 @@ class _NotebookTrashPageState extends State<NotebookTrashPage> {
       final books = await widget.repository.trashNotebooks(
         widget.session.account.cacheKey,
       );
+      if (_current != null &&
+          !books.any((b) => b.notebookId == _current!.notebookId)) {
+        _current = null;
+      }
       final notes = await widget.repository.noteSummaries(
         widget.session.account.cacheKey,
         notebookId: _current?.notebookId,
@@ -177,6 +183,7 @@ class _NotebookTrashPageState extends State<NotebookTrashPage> {
   }
 
   Future<void> _change(Notebook book, bool purge) async {
+    if (_busy) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -225,30 +232,111 @@ class _NotebookTrashPageState extends State<NotebookTrashPage> {
     }
   }
 
+  Widget _notebookTree({required bool drawer}) {
+    final ids = _books.map((b) => b.notebookId).toSet();
+    final visited = <String>{};
+    final rows = <Widget>[];
+    void addBook(Notebook book, int depth) {
+      if (!visited.add(book.notebookId)) return;
+      final children = _books
+          .where((b) => b.parentNotebookId == book.notebookId)
+          .toList();
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(left: (depth + 1) * 16),
+          child: ListTile(
+            key: ValueKey('trash-book-${book.notebookId}'),
+            selected: _current?.notebookId == book.notebookId,
+            leading: Icon(
+              children.isEmpty
+                  ? Icons.folder_outlined
+                  : _expanded.contains(book.notebookId)
+                  ? Icons.expand_more
+                  : Icons.chevron_right,
+            ),
+            title: Text(
+              book.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text('${book.numberNotes}'),
+            onTap: _busy
+                ? null
+                : () {
+                    setState(() {
+                      _current = book;
+                      if (!_expanded.add(book.notebookId)) {
+                        _expanded.remove(book.notebookId);
+                      }
+                    });
+                    if (drawer) Navigator.pop(context);
+                    _load();
+                  },
+            trailing: PopupMenuButton<bool>(
+              enabled: !_busy,
+              onSelected: (p) => _change(book, p),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: false,
+                  child: Text(tr(context, 'trashNotebookRestore')),
+                ),
+                PopupMenuItem(
+                  value: true,
+                  child: Text(tr(context, 'trashNotebookPurge')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (_expanded.contains(book.notebookId)) {
+        for (final child in children) {
+          addBook(child, depth + 1);
+        }
+      }
+    }
+
+    if (_trashExpanded) {
+      for (final book in _books.where(
+        (b) => !ids.contains(b.parentNotebookId),
+      )) {
+        addBook(book, 0);
+      }
+    }
+    return SafeArea(
+      child: ListView(
+        children: [
+          ListTile(
+            key: const ValueKey('trash-tree-root'),
+            selected: _current == null,
+            leading: Icon(
+              _trashExpanded ? Icons.expand_more : Icons.chevron_right,
+            ),
+            title: Text(tr(context, 'm0520')),
+            onTap: _busy
+                ? null
+                : () {
+                    setState(() {
+                      _current = null;
+                      _trashExpanded = !_trashExpanded;
+                    });
+                    if (drawer) Navigator.pop(context);
+                    _load();
+                  },
+          ),
+          ...rows,
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ids = _books.map((b) => b.notebookId).toSet();
-    final children = _books
-        .where(
-          (b) => _current == null
-              ? !ids.contains(b.parentNotebookId)
-              : b.parentNotebookId == _current!.notebookId,
-        )
-        .toList();
+    final wide = MediaQuery.sizeOf(context).width >= 700;
     return Scaffold(
+      drawer: wide ? null : Drawer(child: _notebookTree(drawer: true)),
       appBar: AppBar(
         title: Text(_current?.title ?? tr(context, 'm0520')),
-        leading: _current == null
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _busy
-                    ? null
-                    : () {
-                        setState(() => _current = null);
-                        _load();
-                      },
-              ),
         actions: [
           IconButton(
             tooltip: tr(context, 'emptyTrash'),
@@ -273,82 +361,69 @@ class _NotebookTrashPageState extends State<NotebookTrashPage> {
             ),
         ],
       ),
-      body: Column(
+      body: Row(
         children: [
-          if (_busy) const LinearProgressIndicator(),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
+          if (wide) SizedBox(width: 260, child: _notebookTree(drawer: false)),
           Expanded(
-            child: ListView(
+            child: Column(
               children: [
-                for (final book in children)
-                  ListTile(
-                    leading: const Icon(Icons.folder_outlined),
-                    title: Text(book.title),
-                    subtitle: Text('${book.numberNotes}'),
-                    onTap: _busy
-                        ? null
-                        : () {
-                            setState(() => _current = book);
-                            _load();
-                          },
-                    trailing: PopupMenuButton<bool>(
-                      enabled: !_busy,
-                      onSelected: (p) => _change(book, p),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: false,
-                          child: Text(tr(context, 'trashNotebookRestore')),
-                        ),
-                        PopupMenuItem(
-                          value: true,
-                          child: Text(tr(context, 'trashNotebookPurge')),
-                        ),
-                      ],
+                if (_busy) const LinearProgressIndicator(),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ),
-                for (final note in _notes)
-                  ListTile(
-                    leading: const Icon(Icons.article_outlined),
-                    title: Text(note.title),
-                    trailing: PopupMenuButton<bool>(
-                      enabled: !_busy,
-                      onSelected: (p) => _changeNote(note, p),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: false,
-                          child: Text(tr(context, 'trashNoteRestore')),
-                        ),
-                        PopupMenuItem(
-                          value: true,
-                          child: Text(tr(context, 'trashNotebookPurge')),
-                        ),
-                      ],
-                    ),
-                    onTap: _busy
-                        ? null
-                        : () async {
-                            await showDialog<void>(
-                              context: context,
-                              builder: (context) => AlertDialog(
-                                title: Text(note.title),
-                                content: Text(tr(context, 'trashMetadataOnly')),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: Text(tr(context, 'm0026')),
-                                  ),
-                                ],
+                Expanded(
+                  child: ListView(
+                    key: const ValueKey('trash-note-list'),
+                    children: [
+                      for (final note in _notes)
+                        ListTile(
+                          leading: const Icon(Icons.article_outlined),
+                          title: Text(note.title),
+                          trailing: PopupMenuButton<bool>(
+                            enabled: !_busy,
+                            onSelected: (p) => _changeNote(note, p),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: false,
+                                child: Text(tr(context, 'trashNoteRestore')),
                               ),
-                            );
-                          },
+                              PopupMenuItem(
+                                value: true,
+                                child: Text(tr(context, 'trashNotebookPurge')),
+                              ),
+                            ],
+                          ),
+                          onTap: _busy
+                              ? null
+                              : () async {
+                                  await showDialog<void>(
+                                    context: context,
+                                    builder: (context) => AlertDialog(
+                                      title: Text(note.title),
+                                      content: Text(
+                                        tr(context, 'trashMetadataOnly'),
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context),
+                                          child: Text(tr(context, 'm0026')),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
