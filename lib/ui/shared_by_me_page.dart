@@ -25,7 +25,56 @@ class _SharedByMePageState extends State<SharedByMePage> {
   List<Note> _notes = [];
   List<Notebook> _books = [];
   bool _loading = false;
+  bool _unsharing = false;
   String? _error;
+  Future<void> _unshareNotebook(
+    Notebook book,
+    SharingRecipient recipient,
+  ) async {
+    if (_unsharing) return;
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr(context, 'revokeShare')),
+        content: Text(
+          tr(context, 'unshareNotebookRecipient', [
+            book.title,
+            recipient.username,
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr(context, 'm0026')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr(context, 'm0113')),
+          ),
+        ],
+      ),
+    );
+    if (allowed != true || !mounted) return;
+    setState(() => _unsharing = true);
+    try {
+      await widget.repository.notebookSharing(widget.session, 'unshare', {
+        'notebookId': book.notebookId,
+        'toUserId': recipient.userId,
+        'includeChildren': true,
+      });
+      await _load();
+    } on Object catch (error) {
+      await _load();
+      if (mounted) {
+        setState(
+          () => _error = AppStrings.snapshot(context).errorMessage(error),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _unsharing = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -152,7 +201,22 @@ class _SharedByMePageState extends State<SharedByMePage> {
         key: ValueKey('${recipient.userId}:${book.notebookId}'),
         leading: const Icon(Icons.folder_shared_outlined),
         title: Text(book.title),
-        trailing: Text('${notes.length}'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${notes.length}'),
+            PopupMenuButton<String>(
+              enabled: !_unsharing,
+              onSelected: (_) => _unshareNotebook(book, recipient),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'unshare',
+                  child: Text(tr(context, 'revokeShare')),
+                ),
+              ],
+            ),
+          ],
+        ),
         children: [
           for (final child in books.where(
             (b) =>

@@ -407,7 +407,7 @@ Markdown 单文件与 ZIP 内的 Markdown 均解析 Hugo YAML（`---`）、TOML�
 无时区的日期统一按 UTC 解释。ZIP 不创建文件名对应的外层笔记本，根目录文件放入当前笔记本，
 目录逐层成为子笔记本。ZIP 最大 32 MiB，内部 Markdown 单篇最大 4 MiB、合计 64 MiB；
 最多 2000 篇、1000 个笔记本、20 层目录。先校验完整 ZIP，再通过一个 SQLite 事务创建目录与笔记。
-删除笔记本的确认框提供默认不勾选的“同时删除笔记”选项，笔记移入回收站；有子笔记本时需先处理。
+删除笔记本的确认框提供默认不勾选的“同时删除笔记”选项，勾选后连同子笔记本和笔记整本放入回收站，保留 ID 与层级；未勾选时非空笔记本会被拒绝。schema 26 缓存笔记本 `IsTrash`，回收站按树浏览并支持整本恢复和永久删除。
 
 笔记本右侧的三点菜单可通过系统文件选择器导入 UTF-8 Markdown、TXT、HTML，以及 RTF/DOCX，单文件
 最多 32 MiB；同时检查文件扩展名、声明大小和实际流式字节数。文本文件拒绝无效 UTF-8 和
@@ -807,9 +807,9 @@ noteSnapshotFingerprint（历史命名保留）现在包含笔记和笔记本两
 
 ## 目录删除、标签重命名与历史资源限制
 
-空笔记本删除使用 `/api2/client/notebook/delete`，标签删除使用 `/api2/tag/deleteTag`，均通过 `runMetadataUpdate` 互斥并检查服务端同步状态。删除完成后正常增量同步，不直接推进同步游标；删除响应丢失可由后续同步恢复。
+笔记本回收使用 `/api2/client/notebook/delete`，整本恢复和永久删除分别使用 `/api2/notebook/restore`、`/api2/notebook/deleteTrash`，标签删除使用 `/api2/tag/deleteTag`，均通过 `runMetadataUpdate` 互斥并检查服务端同步状态。删除完成后正常增量同步，不直接推进同步游标；删除响应丢失可由后续同步恢复。
 
-标签重命名由 API2 创建目标标签、事务替换本机笔记标签、正常上传/下载和删除旧目录项组成，覆盖回收站笔记，合并已有目标标签并去重。失败保留已暂存的 dirty 修改；同步后重试原重命名可继续。此流程不是服务端原子操作，跨设备同时改标签存在竞态，后续可用专用原子 API2 重命名接口改进。
+标签重命名由 API2 创建目标标签、事务替换本机正常笔记标签、正常上传/下载、调用 `/api2/trash/renameTag` 在服务端替换回收站标签引用，再删除旧目录项组成，合并已有目标标签并去重。回收站仅缓存标题，禁止通过空正文缓存执行标签更新或恢复。失败保留已暂存的 dirty 修改；同步后重试原重命名可继续。此流程不是服务端原子操作，跨设备同时改标签存在竞态，后续可用专用原子 API2 重命名接口改进。
 
 完整历史恢复已接入 `/api2/note/restoreHistory`：只在联网且快照 FilesComplete=true 时提供，按当前缓存 USN 提交；同步互斥区内拒绝目标笔记 dirty、未同步新建及待处理附件上传。服务端验证原作者、版本与原件并恢复，客户端随后正常同步。正文恢复保持独立并支持离线。旧历史缺少完整清单或原件已丢失时不能执行完整恢复。
 
@@ -852,3 +852,5 @@ flutter test --no-pub --no-uninstall integration_test/mermaid_preview_test.dart 
 ### 外观与主题
 
 移动端使用与 Web/Desktop 一致的蓝灰色配色，在账号页提供“跟随系统／浅色／深色”。设置保存在本机 SQLite 的 `app_preferences.appearance` 中，默认跟随系统，切换账号或退出登录不会清除，无需修改数据库版本。主题定义集中在 `lib/theme/app_theme.dart`；阅读和富文本编辑 WebView 的主题只影响呈现，不改写笔记正文。Mermaid 图表保持白色画布，离线渲染资源由服务端仓库的 `frontend/scripts/build-mermaid.mjs --mobile` 同步生成。
+
+回收站采用服务端正文、客户端标题模式：同步跳过归档正文请求，清理已确认上传的回收站正文、文件和历史缓存，保留未上传修改。单篇恢复使用 `/api2/trash/restoreNote`，整本及子笔记本恢复使用 `/api2/notebook/restore`，随后重新下载原正文。

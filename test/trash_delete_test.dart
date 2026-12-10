@@ -73,10 +73,7 @@ void main() {
     await db.deleteLocalTrash(account.cacheKey, note.noteId);
     expect(await db.notes(account.cacheKey, trashOnly: true), isEmpty);
     expect((await db.dirtyNotes(account.cacheKey)).single.isDeleted, isTrue);
-    expect(
-      (await db.dirtyNotes(account.cacheKey)).single.content,
-      note.content,
-    );
+    expect((await db.dirtyNotes(account.cacheKey)).single.content, '');
     await expectLater(
       db.saveLocalNote(account.cacheKey, note),
       throwsStateError,
@@ -214,7 +211,7 @@ void main() {
         trashOnly: true,
       )).single;
       expect(restored.title, 'edited elsewhere');
-      expect(restored.content, 'Remote new body');
+      expect(restored.content, '');
       expect(restored.usn, 6);
       expect(await db.pendingNoteIds(account.cacheKey), isEmpty);
       expect(await db.lastSyncUsn(account.cacheKey), 5);

@@ -1263,17 +1263,34 @@ class AuthRepository {
   Future<Map<String, Object?>> notebookSharing(
     StoredSession session,
     String action,
-    Map<String, Object?> body,
-  ) async {
+    Map<String, Object?> body, {
+    void Function(int copied, int total)? onProgress,
+    Cancellation? cancellation,
+  }) async {
     final result = await _api.notebookSharing(
       server: session.account.server,
       token: session.token,
       action: action,
       body: body,
+      onProgress: onProgress,
+      cancellation: cancellation,
     );
-    if (action == 'copyShared') await synchronize(session);
+    if (action == 'copyShared' &&
+        result['Complete'] == true &&
+        cancellation?.cancelled != true) {
+      await synchronize(session);
+    }
     return result;
   }
+
+  Future<Map<String, Object?>> cancelNotebookCopy(
+    StoredSession session,
+    String copyId,
+  ) => _api.cancelNotebookCopy(
+    server: session.account.server,
+    token: session.token,
+    copyId: copyId,
+  );
 
   Future<Uint8List?> cachedSharedFile(
     StoredSession session,
@@ -2216,6 +2233,71 @@ class AuthRepository {
     parentId: parentId,
   );
 
+  Future<List<Notebook>> trashNotebooks(String accountId) =>
+      _database.notebooks(accountId, trash: true);
+  Future<void> restoreTrashNote(
+    StoredSession session,
+    Note note,
+    String notebookId,
+  ) async {
+    if (note.usn == 0) {
+      await _database.saveLocalNote(
+        session.account.cacheKey,
+        note.copyWith(notebookId: notebookId, isTrash: false),
+      );
+      return;
+    }
+    await synchronize(session);
+    await _sync.runMetadataUpdate(
+      () async {
+        await _api.restoreTrashNote(
+          server: session.account.server,
+          token: session.token,
+          noteId: note.noteId,
+          notebookId: notebookId,
+        );
+      },
+      account: session.account,
+      token: session.token,
+    );
+    await synchronize(session);
+  }
+
+  Future<void> emptyTrash(StoredSession session) async {
+    await synchronize(session);
+    await _sync.runMetadataUpdate(
+      () async {
+        await _api.emptyTrash(
+          server: session.account.server,
+          token: session.token,
+        );
+      },
+      account: session.account,
+      token: session.token,
+    );
+    await synchronize(session);
+  }
+
+  Future<void> changeTrashedNotebook(
+    StoredSession session,
+    Notebook notebook, {
+    bool purge = false,
+  }) async {
+    await _sync.runMetadataUpdate(
+      () async {
+        await _api.notebookTrashAction(
+          server: session.account.server,
+          token: session.token,
+          notebookId: notebook.notebookId,
+          purge: purge,
+        );
+      },
+      account: session.account,
+      token: session.token,
+    );
+    await synchronize(session);
+  }
+
   Future<void> deleteNotebook(
     StoredSession session,
     Notebook notebook, {
@@ -2233,7 +2315,8 @@ class AuthRepository {
             matches.single.usn != notebook.usn) {
           throw StateError('笔记本已有变化或待同步修改，请同步后重试');
         }
-        if (books.any((book) => book.parentNotebookId == notebook.notebookId)) {
+        if (!deleteNotes &&
+            books.any((book) => book.parentNotebookId == notebook.notebookId)) {
           throw StateError('请先移动或删除子笔记本');
         }
         if ((!deleteNotes &&
@@ -2254,8 +2337,8 @@ class AuthRepository {
       account: session.account,
       token: session.token,
     );
-    // Consume the server tombstone through normal sync. A lost response leaves
-    // the cache intact and the next sync safely completes the deletion.
+    // Consume IsTrash through normal sync, retaining IDs and hierarchy. A lost
+    // response leaves the cache intact; the next sync completes the transition.
     await synchronize(session);
   }
 
@@ -2481,6 +2564,12 @@ class AuthRepository {
             )) {
           throw StateError('部分笔记仍使用旧标签，请同步后重试重命名');
         }
+        await _api.renameTrashTag(
+          server: session.account.server,
+          token: session.token,
+          oldTag: oldName,
+          newTag: newName,
+        );
         await _api.deleteTag(
           server: session.account.server,
           token: session.token,

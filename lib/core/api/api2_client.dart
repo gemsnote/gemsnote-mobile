@@ -3,6 +3,7 @@ import '../../domain/models/user_group.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart' as crypto;
@@ -20,6 +21,11 @@ import '../../domain/models/shared_file.dart';
 import '../../domain/models/sharing_navigation.dart';
 import 'api_exception.dart';
 import '../async/cancellation.dart';
+
+String newNotebookCopyTaskId() => List.generate(
+  12,
+  (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+).join();
 
 class LoginResult {
   const LoginResult({
@@ -1412,9 +1418,88 @@ class Api2Client {
     required String token,
     required String action,
     required Map<String, Object?> body,
+    void Function(int copied, int total)? onProgress,
+    Cancellation? cancellation,
   }) async {
-    if (!{'share', 'unshare', 'shareMembers', 'copyShared'}.contains(action)) {
+    if (!{
+      'share',
+      'unshare',
+      'shareMembers',
+      'copyShared',
+      'resumeCopy',
+      'cancelCopy',
+    }.contains(action)) {
       throw const ApiException('invalidRequest');
+    }
+    if (action == 'copyShared') {
+      final id = body['copyId'] ?? newNotebookCopyTaskId();
+      final payload = {...body, 'copyId': id, 'batchSize': 100};
+      var previous = 0;
+      try {
+        while (true) {
+          cancellation?.check();
+          Map<String, Object?> result;
+          var attempt = 0;
+          while (true) {
+            try {
+              Future<Map<String, Object?>> fetchBatch() => _requestJson(
+                server: server,
+                path: '/api2/notebook/copyShared',
+                method: 'POST',
+                token: token,
+                body: payload,
+              );
+              result = cancellation == null
+                  ? await fetchBatch()
+                  : await cancellation.run(
+                      () => cancellation.bind(fetchBatch()),
+                    );
+              break;
+            } on ApiException catch (error) {
+              final retryable =
+                  {
+                    'networkUnavailable',
+                    'requestTimedOut',
+                    'saveFailed',
+                    'notebookCopyBusy',
+                  }.contains(error.code) ||
+                  {502, 503, 504}.contains(error.statusCode);
+              if (!retryable || attempt >= 3) rethrow;
+              final delay = Future<void>.delayed(
+                Duration(milliseconds: 500 * (1 << attempt)),
+              );
+              if (cancellation == null) {
+                await delay;
+              } else {
+                await cancellation.bind(delay);
+              }
+              attempt++;
+            }
+          }
+          final copied = result['CopiedNotes'], total = result['TotalNotes'];
+          if (result['CopyId'] != id ||
+              result['Complete'] is! bool ||
+              copied is! int ||
+              total is! int ||
+              copied < previous ||
+              copied > total ||
+              result['Complete'] == true && copied != total) {
+            throw const ApiException('notebookCopyIncomplete');
+          }
+          onProgress?.call(copied, total);
+          if (result['Complete'] == true || result['Cancelled'] == true) {
+            return result;
+          }
+          previous = copied;
+        }
+      } on SyncCancelled {
+        return cancelNotebookCopy(
+          server: server,
+          token: token,
+          copyId: id as String,
+          onProgress: onProgress,
+        );
+      }
     }
     final result = await _requestJson(
       server: server,
@@ -1427,6 +1512,57 @@ class Api2Client {
       throw ApiException(result['Msg']?.toString() ?? 'copySharedFailed');
     }
     return result;
+  }
+
+  Future<Map<String, Object?>> cancelNotebookCopy({
+    required Uri server,
+    required String token,
+    required String copyId,
+    void Function(int, int)? onProgress,
+  }) async {
+    while (true) {
+      Map<String, Object?> result;
+      var attempt = 0;
+      while (true) {
+        try {
+          result = await _requestJson(
+            server: server,
+            path: '/api2/notebook/cancelCopy',
+            method: 'POST',
+            token: token,
+            body: {'copyId': copyId},
+          );
+          break;
+        } on ApiException catch (error) {
+          if (attempt >= 3 ||
+              !({
+                    'networkUnavailable',
+                    'requestTimedOut',
+                    'saveFailed',
+                  }.contains(error.code) ||
+                  {502, 503, 504}.contains(error.statusCode))) {
+            throw const ApiException('notebookCopyCancelFailed');
+          }
+          await Future<void>.delayed(
+            Duration(milliseconds: 500 * (1 << attempt)),
+          );
+          attempt++;
+        }
+      }
+      final copied = result['CopiedNotes'], total = result['TotalNotes'];
+      if (result['CopyId'] != copyId ||
+          copied is! int ||
+          total is! int ||
+          copied < 0 ||
+          copied > total) {
+        throw const ApiException('notebookCopyCancelFailed');
+      }
+      onProgress?.call(copied, total);
+      if (result['Cancelled'] == true || result['Complete'] == true) {
+        return result;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
   }
 
   Future<Uint8List> sharedFile({
@@ -1574,6 +1710,61 @@ class Api2Client {
     return (response['Item'] as List)
         .map((item) => NoteHistory.fromJson(_map(item)))
         .toList(growable: false);
+  }
+
+  Future<void> renameTrashTag({
+    required Uri server,
+    required String token,
+    required String oldTag,
+    required String newTag,
+  }) async {
+    await _requestJson(
+      server: server,
+      token: token,
+      path: '/api2/trash/renameTag',
+      method: 'POST',
+      body: {'oldTag': oldTag, 'newTag': newTag},
+    );
+  }
+
+  Future<void> restoreTrashNote({
+    required Uri server,
+    required String token,
+    required String noteId,
+    required String notebookId,
+  }) async {
+    await _requestJson(
+      server: server,
+      token: token,
+      path: '/api2/trash/restoreNote',
+      method: 'POST',
+      body: {'noteId': noteId, 'notebookId': notebookId},
+    );
+  }
+
+  Future<void> emptyTrash({required Uri server, required String token}) async {
+    await _requestJson(
+      server: server,
+      token: token,
+      path: '/api2/trash/empty',
+      method: 'POST',
+      body: {'confirmed': true},
+    );
+  }
+
+  Future<void> notebookTrashAction({
+    required Uri server,
+    required String token,
+    required String notebookId,
+    bool purge = false,
+  }) async {
+    await _requestJson(
+      server: server,
+      token: token,
+      path: purge ? '/api2/notebook/deleteTrash' : '/api2/notebook/restore',
+      method: 'POST',
+      body: {'notebookId': notebookId},
+    );
   }
 
   Future<void> deleteNotebook({
@@ -1771,7 +1962,7 @@ class Api2Client {
     }
 
     final before = await metadata();
-    if (before['IsDeleted'] == true) {
+    if (before['IsDeleted'] == true || before['IsTrash'] == true) {
       // API2 removes the content on permanent deletion. Two matching metadata
       // reads still provide a stable tombstone for preserving a local draft.
       final after = await metadata();
@@ -1779,7 +1970,8 @@ class Api2Client {
         throw const ApiException('conflict');
       }
       return (
-        note: Note.fromJson({...after, 'Content': ''}),
+        note: Note.fromJson({...after, 'Content': ''})
+            .copyWith(contentLoaded: false),
         filesConfirmedEmpty: false,
       );
     }

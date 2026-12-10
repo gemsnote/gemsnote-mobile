@@ -7,7 +7,7 @@ import 'package:gemsnote/domain/models/notebook.dart';
 
 void main() {
   test(
-    'remote notebook deletion detaches trash without losing its body',
+    'remote permanent notebook deletion preserves detached trash titles only',
     () async {
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
@@ -49,7 +49,8 @@ void main() {
       final trash = await db.notes(account.cacheKey, trashOnly: true);
       expect(trash, hasLength(1));
       expect(trash.single.notebookId, '');
-      expect(trash.single.content, 'preserved');
+      expect(trash.single.content, '');
+      expect(trash.single.title, 'Note');
       expect(trash.single.isTrash, isTrue);
       await db.replaceSnapshot(
         account: account,

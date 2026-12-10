@@ -25,7 +25,7 @@ class HistoryImageCache {
     final rows = await db.rawQuery(
       '''SELECT 1 FROM note_histories h JOIN notes n
       ON n.account_id=h.account_id AND n.server_id=h.note_id
-      WHERE h.account_id=? AND h.note_id=? AND h.history_id=? AND h.content=? AND n.local_is_deleted=0''',
+      WHERE h.account_id=? AND h.note_id=? AND h.history_id=? AND h.content=? AND n.local_is_deleted=0 AND n.is_trash=0''',
       [accountId, noteId, historyId, content],
     );
     if (rows.isEmpty) throw StateError('历史正文缓存已变化，请重新打开历史版本');

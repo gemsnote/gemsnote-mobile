@@ -1,5 +1,56 @@
 // Generated from tool/localization/messages.json.
 const messages = <String, (String, String)>{
+  "notebookCopyCancelAction": ("取消复制", "Cancel copy"),
+  "notebookCopyCancellingAction": ("正在取消…", "Cancelling…"),
+  "notebookCopyCancelling": (
+    "正在取消复制：{0} / {1} 篇",
+    "Cancelling copy: {0} / {1} notes",
+  ),
+  "notebookCopyCancelledProgress": (
+    "已取消复制：{0} / {1} 篇",
+    "Copy cancelled: {0} / {1} notes",
+  ),
+  "notebookCopyCancelled": (
+    "已取消复制，已完成的副本会保留。",
+    "Copy cancelled. Completed copies are kept.",
+  ),
+  "notebookCopyCancelFailed": (
+    "未能确认取消，请重试，服务端确认停止后才会显示已取消。",
+    "Could not confirm cancellation. Retry to confirm the server has stopped.",
+  ),
+  "unshareNotebookRecipient": (
+    "取消将“{0}”及其子笔记本共享给 {1}？单篇笔记的独立共享不受影响。",
+    "Stop sharing “{0}” and its subnotebooks with {1}? Independently shared notes are unaffected.",
+  ),
+  "notebookShareStillGranted": (
+    "该用户仍通过其他授权（例如用户分组）访问此笔记本，请检查对应共享权限。",
+    "This user still has another grant, such as a user group. Review those sharing permissions.",
+  ),
+  "notebookCopyProgress": ("正在复制：{0} / {1} 篇", "Copying: {0} / {1} notes"),
+  "notebookCopyBusy": (
+    "复制任务仍在执行，请稍后重试继续。",
+    "The copy task is still running. Retry shortly to continue.",
+  ),
+  "notebookCopyIncomplete": (
+    "复制结果未通过完整性检查，请恢复缺失的副本后重试。",
+    "The copied notebook failed its completeness check. Restore missing copies and retry.",
+  ),
+  "notebookCopySourceChanged": (
+    "复制期间共享来源发生变化，请选择更新已有副本以复制最新内容。",
+    "The shared source changed. Start an update of the existing copy to use the latest contents.",
+  ),
+  "notebookCopyBatchRequired": (
+    "此笔记本必须分批复制，请更新客户端后重试。",
+    "This notebook must be copied in batches. Update the client and retry.",
+  ),
+  "errorLoginAttempts": (
+    "登录失败次数过多，请稍后再试。",
+    "Too many failed sign-in attempts. Try again later.",
+  ),
+  "errorRateLimited": (
+    "请求过于频繁，请稍后重试。",
+    "Too many requests. Please try again later.",
+  ),
   "aiSelectPassage": ("选择正文片段", "Select a source passage"),
   "aiSelectionHelp": (
     "选择最多 8000 个字符的原始正文。未选中的内容不会发送。",
@@ -1475,8 +1526,8 @@ const messages = <String, (String, String)>{
   "m0671": ("重命名标签失败：{0}", "Could not rename tag: {0}"),
   "m0672": ("删除笔记本", "Delete notebook"),
   "m0673": (
-    "删除笔记本“{0}”？子笔记本需先移动或删除。",
-    "Delete notebook “{0}”? Move or delete sub-notebooks first.",
+    "将“{0}”放入回收站？包含内容时请勾选同时删除，原有层级会保留。",
+    "Move “{0}” to Trash? Select the option to include its contents. The hierarchy will be preserved.",
   ),
   "m0674": ("删除笔记本失败：{0}", "Could not delete notebook: {0}"),
   "errorSharedUpdated": (
@@ -2412,5 +2463,29 @@ const messages = <String, (String, String)>{
   "appearanceSaveFailed": (
     "无法保存外观设置，请重试。",
     "Could not save appearance. Please retry.",
+  ),
+  "trashNotebookRestore": ("恢复笔记本", "Restore notebook"),
+  "trashNotebookPurge": ("永久删除", "Delete permanently"),
+  "trashNotebookRestoreConfirm": (
+    "恢复“{0}”、子笔记本及其中所有笔记？",
+    "Restore “{0}”, its subnotebooks and all their notes?",
+  ),
+  "trashNotebookPurgeConfirm": (
+    "永久删除“{0}”、子笔记本及其中所有笔记？此操作不可撤销。",
+    "Permanently delete “{0}”, its subnotebooks and all their notes? This cannot be undone.",
+  ),
+  "emptyTrash": ("清空回收站", "Empty Trash"),
+  "emptyTrashConfirm": (
+    "永久删除回收站中的所有笔记本和笔记？此操作不可撤销。",
+    "Permanently delete all notebooks and notes in Trash? This cannot be undone.",
+  ),
+  "trashMetadataOnly": (
+    "回收站仅同步标题，正文保存在服务端。恢复后可查看内容。",
+    "Trash syncs titles only. Content is stored on the server and becomes available after restoring.",
+  ),
+  "trashNoteRestore": ("恢复笔记", "Restore note"),
+  "trashNotePurgeConfirm": (
+    "永久删除此笔记？此操作不可撤销。",
+    "Permanently delete this note? This cannot be undone.",
   ),
 };

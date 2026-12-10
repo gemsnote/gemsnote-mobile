@@ -12,6 +12,8 @@ import 'shared_note_destination_dialog.dart';
 import 'shared_copy_confirmation.dart';
 import '../domain/models/sharing_navigation.dart';
 import 'notebook_target_picker.dart';
+import '../core/api/api2_client.dart' show newNotebookCopyTaskId;
+import '../core/async/cancellation.dart';
 
 class SharedNotesPage extends StatefulWidget {
   const SharedNotesPage({
@@ -36,6 +38,12 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
   SharingNavigation _navigation = const SharingNavigation();
   bool _loading = false;
   bool _organizing = false;
+  final _copyJobs = <String, Map<String, Object?>>{};
+  String? _copyingNotebook;
+  int _copied = 0, _copyTotal = 0;
+  Cancellation? _copyCancellation;
+  bool _copyCancelling = false;
+  final _cancelledCopyJobs = <String>{};
   String? _opening;
   String? _error;
   bool _cachedOnly = false;
@@ -251,6 +259,11 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
     if (_organizing) return;
     _organizing = true;
     try {
+      final id = book['NotebookId'] as String;
+      if (_copyJobs.containsKey(id)) {
+        await _runCopyNotebook(id);
+        return;
+      }
       final books = await widget.repository.notebooks(
         widget.session.account.cacheKey,
       );
@@ -287,8 +300,7 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
         ),
       );
       if (picked != true || !mounted) return;
-      final owner = book['OwnerUserId'] as String,
-          id = book['NotebookId'] as String;
+      final owner = book['OwnerUserId'] as String;
       final policy = await confirmSharedCopy(
         context,
         widget.repository,
@@ -298,17 +310,15 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
         'notebook',
       );
       if (policy == null) return;
-      await widget.repository.notebookSharing(widget.session, 'copyShared', {
+      _copyJobs[id] = {
+        'copyId': newNotebookCopyTaskId(),
         'notebookId': id,
         'ownerId': owner,
         'parentNotebookId': destination,
         'includeChildren': true,
         ...policy,
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(trNow(context, 'm0665'))));
-      }
+      };
+      await _runCopyNotebook(id);
     } on Object catch (error) {
       if (mounted) {
         setState(
@@ -317,7 +327,95 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
       }
     } finally {
       _organizing = false;
+      if (mounted) setState(() => _copyingNotebook = null);
     }
+  }
+
+  Future<void> _runCopyNotebook(String id) async {
+    if (_cancelledCopyJobs.contains(id)) {
+      final resumed = await widget.repository.notebookSharing(
+        widget.session,
+        'resumeCopy',
+        {'copyId': _copyJobs[id]!['copyId']},
+      );
+      if (resumed['RestartRequired'] == true) {
+        _copyJobs[id]!['copyId'] = newNotebookCopyTaskId();
+      }
+      _cancelledCopyJobs.remove(id);
+    }
+    final cancellation = Cancellation();
+    _copyCancellation = cancellation;
+    if (mounted) {
+      setState(() {
+        _copyingNotebook = id;
+        _error = null;
+      });
+    }
+    final result = await widget.repository.notebookSharing(
+      widget.session,
+      'copyShared',
+      _copyJobs[id]!,
+      cancellation: cancellation,
+      onProgress: (copied, total) {
+        if (mounted) {
+          setState(() {
+            _copied = copied;
+            _copyTotal = total;
+          });
+        }
+      },
+    );
+    if (result['Cancelled'] == true) {
+      _cancelledCopyJobs.add(id);
+    } else {
+      _copyJobs.remove(id);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            trNow(
+              context,
+              result['Cancelled'] == true ? 'notebookCopyCancelled' : 'm0665',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _cancelCopy() async {
+    final id = _copyingNotebook;
+    if (id == null || _copyCancelling) return;
+    _copyCancellation?.cancel();
+    setState(() => _copyCancelling = true);
+    try {
+      final result = await widget.repository.cancelNotebookCopy(
+        widget.session,
+        _copyJobs[id]!['copyId'] as String,
+      );
+      if (result['Cancelled'] == true) _cancelledCopyJobs.add(id);
+      if (mounted) {
+        setState(() {
+          _copied = result['CopiedNotes'] as int;
+          _copyTotal = result['TotalNotes'] as int;
+        });
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = AppStrings.snapshot(context).errorMessage(error),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _copyCancelling = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _copyCancellation?.cancel();
+    super.dispose();
   }
 
   Widget _sharedTile(SharedNote shared) => ListTile(
@@ -369,7 +467,7 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
                 trailing: IconButton(
                   tooltip: tr(context, 'sharedCopyNotebook'),
                   icon: const Icon(Icons.copy_outlined),
-                  onPressed: () => _copyNotebook(book),
+                  onPressed: _organizing ? null : () => _copyNotebook(book),
                 ),
                 children: [
                   for (final child in books.where(
@@ -442,6 +540,36 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
         ),
         Padding(padding: EdgeInsets.all(12), child: Text(tr(context, 'm0379'))),
         if (_loading) const LinearProgressIndicator(),
+        if (_copyingNotebook != null) ...[
+          Text(
+            tr(
+              context,
+              _copyCancelling
+                  ? 'notebookCopyCancelling'
+                  : _cancelledCopyJobs.contains(_copyingNotebook)
+                  ? 'notebookCopyCancelledProgress'
+                  : 'notebookCopyProgress',
+              [_copied, _copyTotal],
+            ),
+          ),
+          LinearProgressIndicator(
+            value: _copyTotal == 0 ? null : _copied / _copyTotal,
+          ),
+          TextButton(
+            onPressed:
+                _copyCancelling || _cancelledCopyJobs.contains(_copyingNotebook)
+                ? null
+                : _cancelCopy,
+            child: Text(
+              tr(
+                context,
+                _copyCancelling
+                    ? 'notebookCopyCancellingAction'
+                    : 'notebookCopyCancelAction',
+              ),
+            ),
+          ),
+        ],
         if (_error != null)
           Padding(
             padding: const EdgeInsets.all(12),

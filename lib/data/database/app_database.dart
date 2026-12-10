@@ -40,7 +40,7 @@ import '../../domain/models/shared_note.dart';
 class AppDatabase {
   AppDatabase._(this.raw);
 
-  static const schemaVersion = 25;
+  static const schemaVersion = 26;
   final Database raw;
 
   Future<void> cachePrivacy(
@@ -75,6 +75,14 @@ class AppDatabase {
         }
       },
       onUpgrade: (db, oldVersion, _) async {
+        if (oldVersion < 26) {
+          final columns = await db.rawQuery('PRAGMA table_info(notebooks)');
+          if (!columns.any((row) => row['name'] == 'is_trash')) {
+            await db.execute(
+              "ALTER TABLE notebooks ADD COLUMN is_trash INTEGER NOT NULL DEFAULT 0",
+            );
+          }
+        }
         if (oldVersion < 25) {
           for (final table in ['notes', 'notebooks']) {
             final columns = await db.rawQuery('PRAGMA table_info($table)');
@@ -193,6 +201,7 @@ class AppDatabase {
     String noteId,
     List<NoteFile> files,
   ) => raw.transaction((txn) async {
+    await _requireLiveNote(txn, accountId, noteId);
     final generation = _objectId();
     await txn.delete(
       'note_files',
@@ -930,6 +939,7 @@ class AppDatabase {
           'usn': notebook.usn,
           'number_notes': notebook.numberNotes,
           'is_private': notebook.isPrivate ? 1 : 0,
+          'is_trash': notebook.isTrash ? 1 : 0,
         });
       }
       for (final note in notes.where((item) => !item.isDeleted)) {
@@ -939,7 +949,7 @@ class AppDatabase {
           'notebook_server_id': note.notebookId,
           'owner_server_id': note.userId,
           'title': note.title,
-          'content': note.content,
+          'content': note.isTrash ? '' : note.content,
           'tags_json': jsonEncode(note.tags),
           'usn': note.usn,
           'is_markdown': note.isMarkdown ? 1 : 0,
@@ -965,6 +975,7 @@ class AppDatabase {
       }
       Cancellation.current?.check();
       await batch.commit(noResult: true);
+      await _evictTrashPayloads(txn, account.cacheKey);
       await txn.rawUpdate(
         "UPDATE notes SET notebook_server_id='' WHERE account_id=? AND is_trash=1 AND is_dirty=0 AND NOT EXISTS (SELECT 1 FROM notebooks WHERE notebooks.account_id=notes.account_id AND notebooks.server_id=notes.notebook_server_id)",
         [account.cacheKey],
@@ -1022,6 +1033,7 @@ class AppDatabase {
             'usn': notebook.usn,
             'number_notes': notebook.numberNotes,
             'is_private': notebook.isPrivate ? 1 : 0,
+            'is_trash': notebook.isTrash ? 1 : 0,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
@@ -1066,6 +1078,7 @@ class AppDatabase {
       );
       Cancellation.current?.check();
       await batch.commit(noResult: true);
+      await _evictTrashPayloads(txn, account.cacheKey);
       await txn.rawUpdate(
         "UPDATE notes SET notebook_server_id='' WHERE account_id=? AND is_trash=1 AND is_dirty=0 AND NOT EXISTS (SELECT 1 FROM notebooks WHERE notebooks.account_id=notes.account_id AND notebooks.server_id=notes.notebook_server_id)",
         [account.cacheKey],
@@ -1074,18 +1087,39 @@ class AppDatabase {
     });
   }
 
-  Future<List<Notebook>> notebooks(String accountId) async {
+  static Future<void> _evictTrashPayloads(
+    DatabaseExecutor txn,
+    String accountId,
+  ) async {
+    const archived =
+        "SELECT server_id FROM notes WHERE account_id=? AND is_trash=1 AND is_dirty=0";
+    for (final table in ['note_files', 'note_histories']) {
+      await txn.rawDelete(
+        'DELETE FROM $table WHERE account_id=? AND note_id IN ($archived)',
+        [accountId, accountId],
+      );
+    }
+    await txn.rawUpdate(
+      "UPDATE notes SET content='',tags_json='[]' WHERE account_id=? AND is_trash=1 AND is_dirty=0",
+      [accountId],
+    );
+  }
+
+  Future<List<Notebook>> notebooks(
+    String accountId, {
+    bool trash = false,
+  }) async {
     final rows = await raw.rawQuery(
       '''SELECT notebooks.*,
         (SELECT COUNT(*) FROM notes
           WHERE notes.account_id = notebooks.account_id
             AND notes.notebook_server_id = notebooks.server_id
-            AND notes.is_trash = 0
+            AND notes.is_trash = notebooks.is_trash
             AND notes.local_is_deleted = 0) AS actual_number_notes
         FROM notebooks
-        WHERE notebooks.account_id = ?
+        WHERE notebooks.account_id = ? AND notebooks.is_trash=?
         ORDER BY notebooks.title COLLATE NOCASE, notebooks.server_id''',
-      [accountId],
+      [accountId, trash ? 1 : 0],
     );
     return rows
         .map(
@@ -1098,6 +1132,7 @@ class AppDatabase {
             numberNotes: row['actual_number_notes']! as int,
             isDirty: row['is_dirty'] == 1,
             isPrivate: row['is_private'] == 1,
+            isTrash: row['is_trash'] == 1,
             isDeleted: false,
           ),
         )
@@ -1114,6 +1149,7 @@ class AppDatabase {
     isDeleted: false,
     isDirty: row['is_dirty'] == 1,
     isPrivate: row['is_private'] == 1,
+    isTrash: row['is_trash'] == 1,
   );
 
   Future<Notebook?> cachedNotebook(String accountId, String id) async {
@@ -1364,6 +1400,7 @@ class AppDatabase {
       'usn': notebook.usn,
       'number_notes': notebook.numberNotes,
       'is_private': notebook.isPrivate ? 1 : 0,
+      'is_trash': notebook.isTrash ? 1 : 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   });
 
@@ -1418,7 +1455,7 @@ class AppDatabase {
     final rows = await txn.queryLargeValues(
       'notes',
       columns: ['server_id', 'tags_json'],
-      where: 'account_id = ? AND local_is_deleted = 0',
+      where: 'account_id = ? AND local_is_deleted = 0 AND is_trash = 0',
       whereArgs: [accountId],
     );
     for (final row in rows) {
@@ -1528,6 +1565,11 @@ class AppDatabase {
       trashOnly ? 'is_trash = 1' : 'is_trash = 0',
     ];
     final arguments = <Object?>[accountId];
+    if (trashOnly && notebookId == null) {
+      clauses.add(
+        'NOT EXISTS(SELECT 1 FROM notebooks b WHERE b.account_id=notes.account_id AND b.server_id=notes.notebook_server_id AND b.is_trash=1)',
+      );
+    }
     if (notebookId != null) {
       clauses.add('notebook_server_id = ?');
       arguments.add(
@@ -1564,7 +1606,10 @@ class AppDatabase {
       ),
     );
     return rows
-        .map((row) => _noteFromRow(row).copyWith(contentLoaded: includeContent))
+        .map(
+          (row) => _noteFromRow(row)
+              .copyWith(contentLoaded: includeContent && row['is_trash'] != 1),
+        )
         .toList(growable: false);
   }
 
@@ -1943,7 +1988,7 @@ class AppDatabase {
         .toList();
     final rows = await txn.queryLargeValues(
       'notes',
-      where: 'account_id = ? AND server_id = ? AND local_is_deleted = 0',
+      where: 'account_id = ? AND server_id = ? AND local_is_deleted = 0 AND is_trash = 0',
       whereArgs: [accountId, noteId],
     );
     if (rows.isEmpty) throw StateError('localNoteMissing');
@@ -2610,7 +2655,13 @@ class AppDatabase {
     _noteValues(accountId, note, isDirty: isDirty, isNew: isNew),
   );
   static void _insertNote(Batch batch, String accountId, Note note) {
-    batch.rawInsert(_noteUpsert, _noteValues(accountId, note));
+    batch.rawInsert(
+      _noteUpsert,
+      _noteValues(
+        accountId,
+        note.isTrash ? note.copyWith(content: '', contentLoaded: false) : note,
+      ),
+    );
   }
 
   Future<void> deactivate(String accountId) async {
@@ -2637,6 +2688,7 @@ class AppDatabase {
     isPrivate: row['is_private'] == 1,
     isStarred: row['is_starred'] == 1,
     isTrash: row['is_trash'] == 1,
+    contentLoaded: row['is_trash'] != 1,
     isDeleted: row['local_is_deleted'] == 1,
     createdTime: row['created_time']! as String,
     updatedTime: row['updated_time']! as String,
@@ -2729,6 +2781,7 @@ class AppDatabase {
       sequence INTEGER NOT NULL DEFAULT 0,
       usn INTEGER NOT NULL DEFAULT 0,
       number_notes INTEGER NOT NULL DEFAULT 0,
+ is_trash INTEGER NOT NULL DEFAULT 0,
       is_private INTEGER NOT NULL DEFAULT 0,
       is_dirty INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (account_id, server_id),

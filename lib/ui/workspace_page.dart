@@ -5,6 +5,7 @@ import 'shared_by_me_page.dart';
 import 'note_creation_dialog.dart';
 import 'notebook_conflict_dialog.dart';
 import '../l10n/app_strings.dart';
+import 'notebook_trash_page.dart';
 import 'ai_assistant_page.dart';
 import '../l10n/language_controller.dart';
 import 'language_dialog.dart';
@@ -1138,22 +1139,17 @@ class _WorkspacePageState extends State<WorkspacePage>
   }
 
   Future<void> _openTrash() async {
-    _selectedTag = null;
-    final notes = await widget.repository.noteSummaries(
-      widget.session.account.cacheKey,
-      trashOnly: true,
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => NotebookTrashPage(
+          repository: widget.repository,
+          session: widget.session,
+          openNote: _openReader,
+        ),
+      ),
     );
-    if (mounted) {
-      setState(() {
-        _selectedNotebook = null;
-        _showingTrash = true;
-        _showingAll = false;
-        _notes = notes;
-        _selectedNotes.removeWhere(
-          (id) => !notes.any((note) => note.noteId == id),
-        );
-      });
-    }
+    if (mounted) await _reloadNotes();
   }
 
   bool _exportingNotebook = false;
@@ -1576,7 +1572,12 @@ class _WorkspacePageState extends State<WorkspacePage>
     )) {
       await _moveNote(note);
     } else {
-      await _saveMetadata(note.copyWith(isTrash: false));
+      await widget.repository.restoreTrashNote(
+        widget.session,
+        note,
+        note.notebookId,
+      );
+      await _reloadNotes();
     }
   }
 
@@ -1630,9 +1631,18 @@ class _WorkspacePageState extends State<WorkspacePage>
         return true;
       }
       if (selected != null && selected != note.notebookId) {
-        await _saveMetadata(
-          note.copyWith(notebookId: selected, isTrash: false),
-        );
+        if (note.isTrash) {
+          await widget.repository.restoreTrashNote(
+            widget.session,
+            note,
+            selected,
+          );
+          await _reloadNotes();
+        } else {
+          await _saveMetadata(
+            note.copyWith(notebookId: selected, isTrash: false),
+          );
+        }
         return true;
       }
       return false;

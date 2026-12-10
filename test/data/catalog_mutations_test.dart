@@ -63,8 +63,25 @@ void main() {
         final route = request.url.path.split('/').last;
         if (request.method == 'POST') {
           writes++;
-          final fields = request.bodyFields;
-          if (route == 'delete') {
+          final fields = route == 'renameTag'
+              ? <String, String>{}
+              : request.bodyFields;
+          if (route == 'renameTag') {
+            final body = jsonDecode(request.body) as Map;
+            for (var i = 0; i < notes.length; i++) {
+              if (notes[i]['IsTrash'] == true) {
+                notes[i] = {
+                  ...notes[i],
+                  'Tags': (notes[i]['Tags'] as List)
+                      .map((v) => v == body['oldTag'] ? body['newTag'] : v)
+                      .toSet()
+                      .toList(),
+                  'Usn': ++usn,
+                };
+              }
+            }
+            result = {'Ok': true};
+          } else if (route == 'delete') {
             expect(fields, {
               'notebookId': bookId,
               'usn': '1',
@@ -192,7 +209,7 @@ void main() {
     final cached = await db.raw.query('notes');
     expect(cached, hasLength(2));
     expect(cached.every((note) => note['is_trash'] == 1), isTrue);
-    expect(cached.every((note) => note['content'] == 'body'), isTrue);
+    expect(cached.every((note) => note['content'] == ''), isTrue);
   });
   test(
     'lost notebook delete response preserves cache until next sync',
@@ -261,7 +278,7 @@ void main() {
       await seedNotes();
       failUpdate = true;
       await expectLater(repo.renameTag(session, 'old', 'new'), throwsException);
-      expect(await db.dirtyNotes(account.cacheKey), hasLength(2));
+      expect(await db.dirtyNotes(account.cacheKey), hasLength(1));
       expect(tags.first['IsDeleted'], isNot(true));
       failUpdate = false;
       await repo.renameTag(session, 'old', 'new');

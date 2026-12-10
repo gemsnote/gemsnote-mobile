@@ -105,6 +105,7 @@ class AppStrings {
       if (error.statusCode == 401) return text('errorSession');
       if (error.statusCode == 403) return text('errorPermission');
       if (error.statusCode == 404) return text('errorMissing');
+      if (error.statusCode == 429) return text('errorRateLimited');
     }
     source = error is StateError
         ? error.message

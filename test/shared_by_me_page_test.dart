@@ -8,6 +8,7 @@ import 'package:gemsnote/domain/models/notebook.dart';
 import 'package:gemsnote/domain/models/sharing_navigation.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/ui/shared_by_me_page.dart';
+import 'package:gemsnote/core/async/cancellation.dart';
 import 'package:gemsnote/ui/note_reader_page.dart';
 
 class OutgoingRepository implements AuthRepository {
@@ -49,7 +50,91 @@ class OutgoingRepository implements AuthRepository {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
+class NotebookOutgoingRepository extends OutgoingRepository {
+  final calls = <Map<String, Object?>>[];
+  bool removed = false;
+  @override
+  Future<List<Notebook>> notebooks(String accountId) async => [
+    Notebook.fromJson({'NotebookId': 'book', 'Title': 'Shared book'}),
+  ];
+  @override
+  Future<SharingNavigation> sharingNavigation(
+    StoredSession session, {
+    bool refresh = false,
+  }) async => SharingNavigation(
+    recipients: removed
+        ? []
+        : [
+            const SharingRecipient(
+              userId: 'reader',
+              username: 'Alice',
+              noteIds: [],
+              notebookIds: ['book'],
+            ),
+          ],
+  );
+  @override
+  Future<Map<String, Object?>> notebookSharing(
+    StoredSession session,
+    String action,
+    Map<String, Object?> body, {
+    void Function(int, int)? onProgress,
+    Cancellation? cancellation,
+  }) async {
+    expect(action, 'unshare');
+    calls.add(body);
+    removed = true;
+    return {'Ok': true};
+  }
+}
+
 void main() {
+  testWidgets(
+    'outgoing notebook menu confirms and revokes only the selected recipient',
+    (tester) async {
+      final repo = NotebookOutgoingRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SharedByMePage(
+            repository: repo,
+            session: StoredSession(
+              account: Account(
+                userId: 'owner',
+                server: Uri.parse('https://test.invalid'),
+                username: 'owner',
+                email: '',
+                logo: '',
+              ),
+              token: 'test',
+            ),
+            openNote: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alice'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shared book'), findsOneWidget);
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消共享'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Alice').last, findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '取消'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, isEmpty);
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消共享'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '确定'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, [
+        {'notebookId': 'book', 'toUserId': 'reader', 'includeChildren': true},
+      ]);
+      expect(find.text('Shared book'), findsNothing);
+    },
+  );
   testWidgets(
     'cached recipients render while online refresh is still pending',
     (tester) async {

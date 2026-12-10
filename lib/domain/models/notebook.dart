@@ -9,6 +9,7 @@ class Notebook {
     required this.isDeleted,
     this.isDirty = false,
     this.isPrivate = false,
+    this.isTrash = false,
   });
 
   final String notebookId;
@@ -20,6 +21,7 @@ class Notebook {
   final bool isDeleted;
   final bool isDirty;
   final bool isPrivate;
+  final bool isTrash;
 
   factory Notebook.fromJson(Map<String, Object?> json) => Notebook(
     notebookId: json['NotebookId']?.toString() ?? '',
@@ -30,6 +32,7 @@ class Notebook {
     numberNotes: _integer(json['NumberNotes']),
     isDeleted: json['IsDeleted'] == true,
     isPrivate: json['IsPrivate'] == true,
+    isTrash: json['IsTrash'] == true,
   );
 }
 

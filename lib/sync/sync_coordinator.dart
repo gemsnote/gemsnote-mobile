@@ -763,7 +763,12 @@ class SyncCoordinator {
               metadata.map((n) => n.noteId).toList(),
             );
       final pending = metadata
-          .where((n) => !n.isDeleted && (forceAll || cached[n.noteId] != n.usn))
+          .where(
+            (n) =>
+                !n.isDeleted &&
+                !n.isTrash &&
+                (forceAll || cached[n.noteId] != n.usn),
+          )
           .toList();
       final byId = {for (final n in metadata) n.noteId: n};
       var pageCompleted = metadata.length - pending.length;
@@ -790,7 +795,7 @@ class SyncCoordinator {
         pageCompleted += chunk.length;
         progress?.call(SyncProgress(SyncStage.notes, checked + pageCompleted));
       }
-      result.addAll(metadata.where((n) => n.isDeleted));
+      result.addAll(metadata.where((n) => n.isDeleted || n.isTrash));
       checked += metadata.length;
       if (pending.isEmpty) {
         progress?.call(SyncProgress(SyncStage.notes, checked));
