@@ -124,7 +124,7 @@ void main() {
             return http.Response(
               jsonEncode(
                 List.generate(
-                  cursor == 0 ? 500 : 1,
+                  (501 - cursor).clamp(0, 500),
                   (i) => {
                     'NoteId': 'n${cursor + i + 1}',
                     'UserId': account.userId,

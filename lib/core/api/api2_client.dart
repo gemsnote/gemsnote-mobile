@@ -54,6 +54,7 @@ class Api2Client {
 
   static const requiredApiVersion = '2.0.0';
   static const syncNotePageSize = 20;
+  // Includes title-only Trash; live bodies retain the smaller 20-note batch.
   static const syncMetadataPageSize = 500;
 
   Future<int> setPrivate({
