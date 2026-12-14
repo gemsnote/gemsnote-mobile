@@ -9,6 +9,10 @@ on:
         description: Existing release tag to build and publish (MAJOR.MINOR.PATCH)
         required: true
         type: string
+      maven_central_mirror:
+        description: Use the Google Cloud Maven Central mirror when Maven Central is throttled
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,6 +87,39 @@ jobs:
           cache: true
       - run: flutter config --jdk-dir "$JAVA_HOME"
       - run: flutter pub get --enforce-lockfile
+      - name: Use the Maven Central mirror
+        if: github.event_name == 'workflow_dispatch' && inputs.maven_central_mirror
+        shell: bash
+        run: |
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          cat > "$init_dir/gemsnote-maven-central-mirror.gradle" <<'GRADLE'
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+          def mirror = URI.create('https://maven-central.storage-download.googleapis.com/maven2/')
+          def mirrorCentral = { repositories ->
+              repositories.withType(MavenArtifactRepository).configureEach { repository ->
+                  if (repository.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                      repository.url = mirror
+                  }
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              // Covers the main Android build and Flutter's included Gradle build.
+              // Try Central before the plugin portal, which can redirect to the throttled host.
+              settings.pluginManagement.repositories.maven {
+                  name = 'GoogleMavenCentralMirror'
+                  url = mirror
+              }
+              mirrorCentral(settings.pluginManagement.repositories)
+              mirrorCentral(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { project ->
+              mirrorCentral(project.buildscript.repositories)
+              mirrorCentral(project.repositories)
+          }
+          GRADLE
       - name: Build signed release APK and AAB
         run: |
           # Flutter must regenerate release registrants without dev-only plugins.
