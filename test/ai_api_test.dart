@@ -209,4 +209,51 @@ void main() {
     expect(events.first.data, {'text': '珠玑'});
     expect(events.last.type, 'end');
   });
+  test('AI proxy receives its result after SSE heartbeats', () async {
+    final client = Api2Client(
+      httpClient: MockClient((request) async {
+        expect(request.url.path, '/api2/ai/proxy');
+        expect(request.headers['Accept'], 'text/event-stream');
+        expect(request.headers['Authorization'], 'Bearer captured-token');
+        return http.Response(
+          ': keep-alive\n\nevent: delta\ndata: {"text":"checking"}\n\n'
+          ': keep-alive\n\nevent: result\ndata: {"message":{"content":"complete"}}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      }),
+    );
+    final result = await client.aiRequest(
+      server: server,
+      token: 'captured-token',
+      path: '/api2/ai/proxy',
+      method: 'POST',
+      body: {},
+    );
+    expect(result['Result'], {
+      'message': {'content': 'complete'},
+    });
+  });
+
+  test('AI proxy accepts JSON from earlier API2 servers', () async {
+    final client = Api2Client(
+      httpClient: MockClient(
+        (_) async => http.Response(
+          '{"Ok":true,"Result":{"message":{"content":"complete"}}}',
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+    final result = await client.aiRequest(
+      server: server,
+      token: 'captured-token',
+      path: '/api2/ai/proxy',
+      method: 'POST',
+      body: {},
+    );
+    expect(result['Result'], {
+      'message': {'content': 'complete'},
+    });
+  });
 }

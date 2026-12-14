@@ -113,6 +113,9 @@ class Api2Client {
     if (query.keys.any((key) => key != 'noteId' && key != 'cursor')) {
       throw const ApiException('aiInvalidTask');
     }
+    if (path == '/api2/ai/proxy') {
+      return _aiProxy(server: server, token: token, body: body, query: query);
+    }
     return _requestJson(
       server: server,
       path: path,
@@ -121,6 +124,62 @@ class Api2Client {
       query: query,
       body: body,
     );
+  }
+
+  Future<Map<String, Object?>> _aiProxy({
+    required Uri server,
+    required String token,
+    required Map<String, Object?>? body,
+    required Map<String, String> query,
+  }) async {
+    final cancellation = Cancellation.current ?? Cancellation();
+    final abort = Completer<void>();
+    try {
+      cancellation.check();
+      final request = _newRequest(
+        'POST',
+        _uri(server, '/api2/ai/proxy', query: query),
+        abort: Future.any([abort.future, cancellation.whenCancelled]),
+      )..followRedirects = false;
+      request.headers['Authorization'] = 'Bearer $token';
+      request.headers['Content-Type'] = 'application/json';
+      request.headers['Accept'] = 'text/event-stream';
+      request.body = jsonEncode(body);
+      final response = await cancellation
+          .bind(_send(request))
+          .timeout(requestTimeout);
+      if (response.statusCode != 200 ||
+          !(response.headers['content-type'] ?? '').startsWith(
+            'text/event-stream',
+          )) {
+        // Older API2 servers may return the standard JSON envelope.
+        return _map(
+          _decodeResponse(await cancellation.bind(_readResponse(response))),
+        );
+      }
+      await for (final event in _readAiEvents(response.stream, cancellation)) {
+        if (event.type == 'error') {
+          final code = _map(event.data)['code'];
+          throw ApiException(code is String ? code : 'aiProviderUnavailable');
+        }
+        if (event.type == 'result') {
+          return {'Ok': true, 'Result': _map(event.data)};
+        }
+      }
+      throw const ApiException('aiEventsUnavailable');
+    } on TimeoutException {
+      cancellation.check();
+      throw const ApiException('aiEventsUnavailable');
+    } on SyncCancelled {
+      rethrow;
+    } on ApiException {
+      rethrow;
+    } on Exception {
+      cancellation.check();
+      throw const ApiException('aiEventsUnavailable');
+    } finally {
+      abort.complete();
+    }
   }
 
   static void _validateAiPath(String method, String path) {
@@ -208,43 +267,11 @@ class Api2Client {
         _decodeResponse(await cancellation.bind(_readResponse(response)));
         throw const ApiException('aiEventsUnavailable');
       }
-      var id = '', type = 'message', size = 0;
-      final data = <String>[];
-      final bytes = response.stream.map((chunk) {
-        cancellation.check();
-        size += chunk.length;
-        if (size > 4 * 1024 * 1024) {
-          throw const ApiException('aiEventsUnavailable');
-        }
-        return chunk;
-      });
-      await for (final line
-          in bytes
-              .timeout(const Duration(seconds: 25))
-              .transform(utf8.decoder)
-              .transform(const LineSplitter())) {
-        cancellation.check();
-        if (line.isEmpty) {
-          if (data.isNotEmpty) {
-            Object? payload;
-            try {
-              payload = jsonDecode(data.join('\n'));
-            } on FormatException {
-              throw const ApiException('aiEventsUnavailable');
-            }
-            yield (id: id, type: type, data: payload);
-          }
-          id = '';
-          type = 'message';
-          data.clear();
-        } else if (line.startsWith('id:')) {
-          id = line.substring(3).trim();
-        } else if (line.startsWith('event:')) {
-          type = line.substring(6).trim();
-        } else if (line.startsWith('data:')) {
-          data.add(line.substring(5).trimLeft());
-        }
-      }
+      yield* _readAiEvents(
+        response.stream,
+        cancellation,
+        idleTimeout: const Duration(seconds: 25),
+      );
     } on TimeoutException {
       cancellation.check();
       throw const ApiException('requestTimedOut');
@@ -257,6 +284,48 @@ class Api2Client {
       throw const ApiException('networkUnavailable');
     } finally {
       if (!abort.isCompleted) abort.complete();
+    }
+  }
+
+  Stream<({String id, String type, Object? data})> _readAiEvents(
+    Stream<List<int>> source,
+    Cancellation cancellation, {
+    Duration? idleTimeout,
+  }) async* {
+    var id = '', type = 'message', size = 0;
+    final data = <String>[];
+    final bytes = source.map((chunk) {
+      cancellation.check();
+      size += chunk.length;
+      if (size > 4 * 1024 * 1024) {
+        throw const ApiException('aiEventsUnavailable');
+      }
+      return chunk;
+    });
+    final monitored = idleTimeout == null ? bytes : bytes.timeout(idleTimeout);
+    await for (final line
+        in monitored.transform(utf8.decoder).transform(const LineSplitter())) {
+      cancellation.check();
+      if (line.isEmpty) {
+        if (data.isNotEmpty) {
+          Object? payload;
+          try {
+            payload = jsonDecode(data.join('\n'));
+          } on FormatException {
+            throw const ApiException('aiEventsUnavailable');
+          }
+          yield (id: id, type: type, data: payload);
+        }
+        id = '';
+        type = 'message';
+        data.clear();
+      } else if (line.startsWith('id:')) {
+        id = line.substring(3).trim();
+      } else if (line.startsWith('event:')) {
+        type = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        data.add(line.substring(5).trimLeft());
+      }
     }
   }
 
@@ -2160,9 +2229,7 @@ class Api2Client {
       }
       final pendingResponse = (() async =>
           _readResponse(await _send(request)))();
-      response = await (path == '/api2/ai/proxy'
-          ? pendingResponse
-          : pendingResponse.timeout(timeout ?? requestTimeout));
+      response = await pendingResponse.timeout(timeout ?? requestTimeout);
     } on TimeoutException {
       Cancellation.current?.check();
       throw ApiException(

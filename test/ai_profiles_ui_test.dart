@@ -13,6 +13,8 @@ import 'package:http/testing.dart';
 
 class _ProfilesRepository implements AuthRepository {
   AiJson? saved;
+  AiJson? edited;
+  static const profileId = '507f1f77bcf86cd799439014';
   final session = StoredSession(
     account: Account(
       userId: 'owner',
@@ -36,13 +38,38 @@ class _ProfilesRepository implements AuthRepository {
             'AI': {
               'Configured': true,
               'Available': false,
+              'ProxyConfigured': true,
               'Protocols': [
                 {
                   'id': 'openai-chat',
                   'label': 'OpenAI Chat Completions',
                   'defaultBaseUrl': 'https://api.openai.com/v1',
                   'reasoningLevels': ['default'],
+                  'reasoningRules': [
+                    {
+                      'pattern': r'^gpt-5-mini$',
+                      'reasoningLevels': [
+                        'default',
+                        'minimal',
+                        'low',
+                        'medium',
+                        'high',
+                      ],
+                    },
+                  ],
                   'models': [
+                    {
+                      'id': 'gpt-6-luna',
+                      'reasoningLevels': [
+                        'default',
+                        'none',
+                        'low',
+                        'medium',
+                        'high',
+                        'xhigh',
+                        'max',
+                      ],
+                    },
                     {
                       'id': 'gpt-5.4',
                       'reasoningLevels': [
@@ -93,12 +120,28 @@ class _ProfilesRepository implements AuthRepository {
               ],
             },
           };
+        } else if (request.url.path == '/api2/ai/profiles/$profileId') {
+          expect(request.method, 'PATCH');
+          edited = jsonDecode(request.body) as AiJson;
+          result = {'Ok': true};
         } else {
           expect(request.url.path, '/api2/ai/profiles');
           if (request.method == 'POST') {
             saved = jsonDecode(request.body) as AiJson;
           }
-          result = {'Ok': true, 'Profiles': []};
+          result = {
+            'Ok': true,
+            'Profiles': [
+              if (saved != null)
+                {
+                  for (final entry in saved!.entries)
+                    if (entry.key != 'apiKey') entry.key: entry.value,
+                  ...?edited,
+                  'id': profileId,
+                  'version': 1,
+                },
+            ],
+          };
         }
         return http.Response(
           jsonEncode(result),
@@ -139,6 +182,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Model default'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Model ID'),
+        'openai/gpt-5-mini-2025-08-07',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Model default'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Minimal').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Minimal'), findsOneWidget);
       await tester.tap(find.text('Choose a documented model'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('gpt-5.4').last);
@@ -195,6 +248,7 @@ void main() {
       expect(repository.saved?['apiStyle'], 'openai-chat');
       expect(repository.saved?['model'], 'gpt-5.4');
       expect(repository.saved?['reasoning'], 'high');
+      expect(repository.saved?['useProxy'], false);
       expect(repository.saved?['limits'], {
         'dailyRequests': 2500,
         'concurrentRequests': 20,
@@ -206,6 +260,58 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
+    },
+  );
+  testWidgets(
+    'Luna supports Off and the server proxy can be enabled and edited',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _ProfilesRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: const [AppStrings.delegate],
+          home: AiProfilesPage(
+            repository: repository,
+            session: repository.session,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose a documented model'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('gpt-6-luna').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Model default'));
+      await tester.pumpAndSettle();
+      expect(find.text('Maximum'), findsOneWidget);
+      await tester.tap(find.text('Off').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Title / name'),
+        'Luna profile',
+      );
+      final useProxy = find.widgetWithText(SwitchListTile, 'Use server proxy');
+      await tester.tap(useProxy);
+      await tester.tap(find.text('Save configuration'));
+      await tester.pumpAndSettle();
+      expect(repository.saved?['model'], 'gpt-6-luna');
+      expect(repository.saved?['reasoning'], 'none');
+      expect(repository.saved?['useProxy'], true);
+
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit').last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(useProxy).value, true);
+      await tester.tap(useProxy);
+      await tester.tap(find.text('Save configuration'));
+      await tester.pumpAndSettle();
+      expect(repository.edited?['useProxy'], false);
+      expect(repository.edited?['version'], 1);
     },
   );
   testWidgets(

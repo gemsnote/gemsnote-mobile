@@ -88,6 +88,12 @@ class AiUiRepository implements AuthRepository {
                 'version': 1,
                 'default': true,
               },
+              {
+                'id': '507f1f77bcf86cd799439015',
+                'label': 'Second',
+                'model': 'other',
+                'version': 2,
+              },
             ],
           };
         } else {
@@ -289,6 +295,46 @@ void main() {
     await pumpUntil(
       tester,
       () => find.text('Harness completed').evaluate().isNotEmpty,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('switching models keeps and resumes the current conversation', (
+    tester,
+  ) async {
+    final repo = await open(tester);
+    await send(tester, 'First prompt');
+    await pumpUntil(tester, () => find.text('核对修改差异').evaluate().isNotEmpty);
+    await tester.tap(find.text('拒绝'));
+    await tester.pumpAndSettle();
+    expect(find.text('Harness completed'), findsOneWidget);
+    final sessionId = repo.conversations.keys.single;
+    final conversationId = repo.payloads.first['conversationId'];
+
+    await tester.tap(find.text('Fixture · fixture'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Second · other').last);
+    await tester.pumpAndSettle();
+    expect(find.text('First prompt'), findsOneWidget);
+    expect(repo.conversations.keys.single, sessionId);
+    expect(
+      AiChannel.object(repo.conversations[sessionId]!['snapshot'])['profile'],
+      '507f1f77bcf86cd799439015',
+    );
+
+    await send(tester, 'Second prompt');
+    await pumpUntil(
+      tester,
+      () => find.text('Harness completed').evaluate().length == 2,
+    );
+    expect(repo.conversations.keys.single, sessionId);
+    expect(repo.payloads.last['conversationId'], conversationId);
+    expect(repo.payloads.last['profileId'], '507f1f77bcf86cd799439015');
+    expect(repo.payloads.last['profileVersion'], 2);
+    expect(
+      (repo.payloads.last['messages'] as List).cast<Map>().map(
+        (message) => message['content'],
+      ),
+      containsAll(['First prompt', 'Second prompt']),
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });

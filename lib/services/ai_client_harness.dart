@@ -55,15 +55,18 @@ class AiClientHarness {
   ).join();
   bool changed = false;
   int _compactedTurns = 0;
+  AiJson? _continuationProfile;
 
   AiJson snapshot() => {
     'conversationId': conversationId,
     'messages': messages,
     'readIDs': _references.toList(),
     'compactedTurns': _compactedTurns,
+    if (_continuationProfile != null)
+      'continuationProfile': _continuationProfile,
   };
 
-  void restore(AiJson state) {
+  void restore(AiJson state, {String? savedProfileId}) {
     final id = state['conversationId'];
     if (id is String && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(id)) {
       conversationId = id;
@@ -74,12 +77,20 @@ class AiClientHarness {
     );
     _references.addAll((state['readIDs'] as List? ?? []).whereType<String>());
     _compactedTurns = (state['compactedTurns'] as num?)?.toInt() ?? 0;
+    final binding = state['continuationProfile'];
+    final previous = binding is Map ? AiChannel.object(binding) : null;
+    _continuationProfile = previous?['id'] is String
+        ? previous
+        : savedProfileId == null || savedProfileId.isEmpty
+        ? null
+        : {'id': savedProfileId};
     final completed = messages
         .where((m) => m['role'] == 'tool')
         .map((m) => m['tool_call_id'])
         .toSet();
     final interrupted = <AiJson>[];
     for (final message in messages) {
+      if (_continuationProfile == null) message.remove('state');
       for (final call
           in (message['tool_calls'] as List? ?? []).whereType<Map>()) {
         if (!completed.contains(call['id'])) {
@@ -207,6 +218,17 @@ class AiClientHarness {
         throw const ApiException('permissionDenied');
       }
     }
+    await check();
+    final previousId = _continuationProfile?['id'];
+    final previousVersion = _continuationProfile?['version'];
+    // Provider continuation state is bound to the profile that produced it.
+    if (previousId != profile['id'] ||
+        (previousVersion != null && previousVersion != profile['version'])) {
+      for (final message in messages) {
+        message.remove('state');
+      }
+    }
+    _continuationProfile = {'id': profile['id'], 'version': profile['version']};
     if (messages.isEmpty) {
       messages.add({
         'role': 'system',

@@ -54,6 +54,8 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
       key: TextEditingController(text: '0'),
   };
   bool _busy = true, _default = false;
+  bool? _proxyConfigured;
+  bool _useProxy = false;
   Object? _error;
   String? _notice;
   @override
@@ -80,9 +82,9 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
 
   Future<void> _refresh() async {
     final capabilities = await _channel!.request('/api2/ai/capabilities');
-    _protocols = (AiChannel.object(capabilities['AI'])['Protocols'] as List)
-        .map(AiChannel.object)
-        .toList();
+    final ai = AiChannel.object(capabilities['AI']);
+    _proxyConfigured = ai['ProxyConfigured'] as bool?;
+    _protocols = (ai['Protocols'] as List).map(AiChannel.object).toList();
     if (_style.isEmpty && _protocols.isNotEmpty) {
       _style = '${_protocols.first['id']}';
       _base.text = '${_protocols.first['defaultBaseUrl']}';
@@ -105,6 +107,7 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
       value.text = '0';
     }
     _default = false;
+    _useProxy = false;
   }
 
   Future<void> _perform(Future<void> Function() action) async {
@@ -151,6 +154,9 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
         'label': _label.text.trim(),
         'model': _model.text.trim(),
         'baseUrl': _base.text.trim(),
+        if (_proxyConfigured != null ||
+            _editing?.containsKey('useProxy') == true)
+          'useProxy': _useProxy,
         'apiStyle': _style,
         'reasoning': _reasoning,
         'contextLimit': int.tryParse(_limit.text) ?? 0,
@@ -173,13 +179,32 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
   List<AiJson> get _models => (_protocol?['models'] as List? ?? const [])
       .map(AiChannel.object)
       .toList();
-  List<String> get _levels =>
-      ((_models
-                      .where((m) => m['id'] == _model.text)
-                      .firstOrNull?['reasoningLevels']
-                  as List?) ??
-              (_protocol?['reasoningLevels'] as List? ?? const []))
-          .cast<String>();
+  List<String> get _levels {
+    final model = _model.text.trim();
+    final exact = _models.where((entry) => entry['id'] == model).firstOrNull;
+    if (exact != null) {
+      return (exact['reasoningLevels'] as List? ?? const []).cast<String>();
+    }
+    final familyId = model
+        .toLowerCase()
+        .split('/')
+        .last
+        .replaceFirst(RegExp(r'-[0-9]{4}-[0-9]{2}-[0-9]{2}$'), '');
+    final host = Uri.tryParse(_base.text.trim())?.host.toLowerCase() ?? '';
+    final rules = (_protocol?['reasoningRules'] as List? ?? const []).map(
+      AiChannel.object,
+    );
+    for (final rule in rules) {
+      final hosts = rule['hosts'] as List? ?? const [];
+      if (hosts.isNotEmpty && !hosts.contains(host)) continue;
+      final pattern = rule['pattern'];
+      if (pattern is String && RegExp(pattern).hasMatch(familyId)) {
+        return (rule['reasoningLevels'] as List? ?? const []).cast<String>();
+      }
+    }
+    return (_protocol?['reasoningLevels'] as List? ?? const []).cast<String>();
+  }
+
   void _modelChanged(String value) => setState(() {
     if (!_levels.contains(_reasoning)) _reasoning = _levels.firstOrNull ?? '';
   });
@@ -187,6 +212,8 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
     final key = switch (level) {
       'default' => 'aiReasoningDefault',
       'off' || 'none' => 'aiReasoningOff',
+      'on' => 'aiReasoningOn',
+      'minimal' => 'aiReasoningMinimal',
       'low' => 'aiReasoningLow',
       'medium' => 'aiReasoningMedium',
       'high' => 'aiReasoningHigh',
@@ -244,6 +271,7 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
                         entry.value.text = '${limits[entry.key] ?? 0}';
                       }
                       _default = profile['default'] == true;
+                      _useProxy = profile['useProxy'] == true;
                       _key.clear();
                     });
                   }
@@ -392,13 +420,25 @@ class _AiProfilesPageState extends State<AiProfilesPage> {
               child: Text(tr(context, 'aiModelCandidates')),
             ),
           ),
-        Text(tr(context, 'aiModelCandidatesHelp')),
         TextField(
           controller: _base,
+          onChanged: _modelChanged,
           enabled: !_busy,
           keyboardType: TextInputType.url,
           decoration: InputDecoration(labelText: tr(context, 'aiBaseUrl')),
         ),
+        if (_proxyConfigured != null || _useProxy)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr(context, 'aiUseServerProxy')),
+            subtitle: _proxyConfigured == true
+                ? null
+                : Text(tr(context, 'aiProxyNotConfigured')),
+            value: _useProxy,
+            onChanged: !_busy && (_proxyConfigured == true || _useProxy)
+                ? (value) => setState(() => _useProxy = value)
+                : null,
+          ),
         TextField(
           controller: _key,
           enabled: !_busy,

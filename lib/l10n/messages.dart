@@ -228,6 +228,14 @@ const messages = <String, (String, String)>{
     "部署管理员尚未允许此模型地址。",
     "This model endpoint is not allowed by the deployment administrator.",
   ),
+  "aiProxyNotConfigured": (
+    "服务端尚未配置 AI 代理。",
+    "The server has no AI proxy configured.",
+  ),
+  "aiProxyUnavailable": (
+    "服务端无法通过代理连接模型。",
+    "The server could not connect to the model through the proxy.",
+  ),
   "aiTaskConflict": (
     "任务状态已变化或已有待确认提案，请刷新后重试。",
     "This task changed or another proposal is pending. Refresh and retry.",
@@ -2017,6 +2025,10 @@ const messages = <String, (String, String)>{
     "请等待 60 秒后再发送验证邮件。",
     "Wait 60 seconds before requesting another verification email.",
   ),
+  "mailDailyLimitExceeded": (
+    "今日邮件发送额度已用完，请在 UTC 零点后重试。",
+    "The daily email limit has been reached. Try again after midnight UTC.",
+  ),
   "mailSiteURLInvalid": (
     "站点 URL 未正确配置，无法生成验证链接。",
     "The site URL is invalid. Contact your administrator.",
@@ -2244,15 +2256,14 @@ const messages = <String, (String, String)>{
   "aiReasoning": ("思考模式", "Reasoning mode"),
   "aiReasoningOff": ("关闭", "Off"),
   "aiReasoningDefault": ("模型默认", "Model default"),
+  "aiReasoningOn": ("开启", "On"),
+  "aiReasoningMinimal": ("最低", "Minimal"),
   "aiReasoningLow": ("低", "Low"),
   "aiReasoningMedium": ("中", "Medium"),
   "aiReasoningHigh": ("高", "High"),
   "aiReasoningExtraHigh": ("极高", "Extra high"),
   "aiModelCandidates": ("选择文档已核对的模型", "Choose a documented model"),
-  "aiModelCandidatesHelp": (
-    "候选模型不代表当前密钥可用。未列出的模型只提供协议默认模式；模型默认可能仍会推理。",
-    "Candidates do not imply access with your key. Unlisted models use protocol defaults; model defaults may still reason.",
-  ),
+  "aiUseServerProxy": ("使用服务端代理", "Use server proxy"),
   "aiReasoningMaximum": ("最高", "Maximum"),
   "aiRichReplaceText": ("替换文本", "Replace text"),
   "aiRichAppendBlock": ("追加区块", "Append block"),
@@ -2306,10 +2317,6 @@ const messages = <String, (String, String)>{
   "aiClientLocal": (
     "AI 修改已保存在本地，稍后同步至服务端。",
     "AI changes saved locally. Sync to upload them.",
-  ),
-  "aiClientNewConversation": (
-    "切换模型将开始新的对话，是否继续？",
-    "Switching models starts a new conversation. Continue?",
   ),
   "aiConfirmOperation": (
     "允许 AI 执行以下操作？",

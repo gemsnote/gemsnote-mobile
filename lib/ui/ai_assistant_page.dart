@@ -70,14 +70,15 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         text: row['text'] as String? ?? '',
       ));
     }
-    _selected = item['profile'] as String? ?? _selected;
+    final savedProfileId = item['profile'] as String?;
+    _selected = savedProfileId ?? _selected;
     if (!_profiles.any((p) => p['id'] == _selected)) {
       _selected = _profiles.firstOrNull?['id'] as String?;
     }
     _harness = _createHarness();
     final state = AiChannel.object(item['state']);
     if (state.isNotEmpty) {
-      _harness!.restore(state);
+      _harness!.restore(state, savedProfileId: savedProfileId);
     }
     _editingRow = null;
     _activeDiffRow = null;
@@ -1028,7 +1029,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                           ),
                         ),
                     ],
-                    onChanged: _busy
+                    onChanged: _busy || _loading
                         ? null
                         : (id) async {
                             if (_mcp?.pending != null) {
@@ -1039,18 +1040,9 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                               );
                               return;
                             }
-                            if (id == _selected) return;
-                            if (_rows.isNotEmpty &&
-                                !await _confirm(
-                                  tr(context, 'aiClientNewConversation'),
-                                  const SizedBox.shrink(),
-                                )) {
-                              return;
-                            }
-                            if (mounted) {
-                              await _newConversation();
-                              if (mounted) setState(() => _selected = id);
-                            }
+                            if (id == null || id == _selected) return;
+                            setState(() => _selected = id);
+                            await _persistConversation();
                           },
                   ),
                 ),
