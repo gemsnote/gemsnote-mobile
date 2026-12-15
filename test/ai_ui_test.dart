@@ -188,12 +188,15 @@ void main() {
     WidgetTester tester, {
     bool private = false,
     AiUiRepository? repository,
+    ValueNotifier<Note>? currentNote,
   }) async {
     final repo = repository ?? AiUiRepository(private: private);
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    Widget assistant(Note note) =>
+        AiAssistantPage(repository: repo, session: repo.session, note: note);
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('zh'),
@@ -204,11 +207,12 @@ void main() {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        home: AiAssistantPage(
-          repository: repo,
-          session: repo.session,
-          note: repo.note,
-        ),
+        home: currentNote == null
+            ? assistant(repo.note)
+            : ValueListenableBuilder(
+                valueListenable: currentNote,
+                builder: (_, note, _) => assistant(note),
+              ),
       ),
     );
     await tester.pumpAndSettle();
@@ -251,6 +255,111 @@ void main() {
           )
           .value,
       AiAuthorization.read,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('opening from a note restores its own account conversation', (
+    tester,
+  ) async {
+    final repo = AiUiRepository();
+    final original = repo.note;
+    final other = original.copyWith(
+      noteId: '507f1f77bcf86cd799439012',
+      title: 'Other note',
+    );
+    final third = original.copyWith(
+      noteId: '507f1f77bcf86cd799439013',
+      title: 'Unlinked note',
+    );
+    const first = '507f1f77bcf86cd799439019';
+    const second = '507f1f77bcf86cd799439020';
+    for (final (id, note, body) in [
+      (first, original, 'Original history'),
+      (second, other, 'Other history'),
+    ]) {
+      repo.conversations[id] = {
+        'id': id,
+        'noteId': note.noteId,
+        'title': note.title,
+        'snapshot': {
+          'noteTitle': note.title,
+          'messages': [
+            {'role': 'user', 'text': body},
+          ],
+        },
+      };
+    }
+    repo.conversationCache = jsonEncode({
+      'activeSessionId': second,
+      'sessions': [],
+    });
+    final selected = ValueNotifier(original);
+    addTearDown(selected.dispose);
+    await open(tester, repository: repo, currentNote: selected);
+    expect(find.text('Original history'), findsOneWidget);
+    expect(find.text('Other history'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    selected.value = third;
+    await open(tester, repository: repo, currentNote: selected);
+    expect(find.text('Unlinked note'), findsOneWidget);
+    expect(find.text('Original history'), findsNothing);
+    expect(repo.conversations[first]!['noteId'], original.noteId);
+    expect(repo.conversations[second]!['noteId'], other.noteId);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('switching notes brings the conversation choice into view', (
+    tester,
+  ) async {
+    final repo = AiUiRepository();
+    final original = repo.note;
+    final other = original.copyWith(
+      noteId: '507f1f77bcf86cd799439012',
+      title: 'Other note',
+    );
+    const id = '507f1f77bcf86cd799439019';
+    repo.conversations[id] = {
+      'id': id,
+      'noteId': original.noteId,
+      'title': 'Original conversation',
+      'snapshot': {
+        'noteTitle': original.title,
+        'messages': List.generate(
+          60,
+          (index) => {'role': 'user', 'text': 'Prior message $index'},
+        ),
+      },
+    };
+    final selected = ValueNotifier(original);
+    addTearDown(selected.dispose);
+    await open(tester, repository: repo, currentNote: selected);
+    final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Prior message 0').hitTestable(), findsOneWidget);
+
+    selected.value = other;
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(0));
+    expect(find.byType(MaterialBanner).hitTestable(), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MaterialBanner),
+        matching: find.text('新建会话'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Other note'), findsOneWidget);
+    expect(find.byType(MaterialBanner), findsNothing);
+    expect(repo.conversations[id]!['noteId'], original.noteId);
+    expect(
+      repo.conversations.values.any(
+        (session) => session['noteId'] == other.noteId,
+      ),
+      isTrue,
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });

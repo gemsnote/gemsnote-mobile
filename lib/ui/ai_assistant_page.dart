@@ -38,16 +38,17 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   String? _activeSession;
   String _noteId = '';
   String _noteTitle = '';
+  Note? _noteSwitchTarget;
   bool _sessionsLoaded = false;
   Future<void> _saveQueue = Future.value();
   Future<void> _localSaveQueue = Future.value();
   String _label(String zh, String en) =>
       Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
 
-  AiJson _newSession() => {
+  AiJson _newSession({Note? note}) => {
     'id': _conversationId(),
-    'noteId': _noteId,
-    'noteTitle': _noteTitle,
+    'noteId': note?.noteId ?? _noteId,
+    'noteTitle': note?.title ?? _noteTitle,
     'title': _label('新会话', 'New conversation'),
     'updatedAt': DateTime.now().millisecondsSinceEpoch,
     'profile': _selected,
@@ -84,6 +85,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     }
     _editingRow = null;
     _activeDiffRow = null;
+    _noteSwitchTarget = null;
     _mode =
         AiAuthorization.values
             .where((mode) => mode.name == item['mode'])
@@ -108,19 +110,8 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       );
     }
     final encoded = jsonEncode(item);
-    final cache = jsonEncode({
-      'activeSessionId': _activeSession,
-      'sessions': _sessions,
-    });
     final channel = _channel;
-    _localSaveQueue = _localSaveQueue
-        .then(
-          (_) => widget.repository.writeAIConversations(widget.session, cache),
-        )
-        .catchError((Object e) {
-          if (mounted) setState(() => _error = e);
-        });
-    final localSave = _localSaveQueue;
+    final localSave = _cacheConversations();
     final savedItem = AiChannel.object(jsonDecode(encoded));
     _saveQueue = _saveQueue.catchError((Object _) {}).then((_) async {
       await localSave;
@@ -140,6 +131,21 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       }
     });
     return _saveQueue;
+  }
+
+  Future<void> _cacheConversations() {
+    final cache = jsonEncode({
+      'activeSessionId': _activeSession,
+      'sessions': _sessions,
+    });
+    _localSaveQueue = _localSaveQueue
+        .then(
+          (_) => widget.repository.writeAIConversations(widget.session, cache),
+        )
+        .catchError((Object e) {
+          if (mounted) setState(() => _error = e);
+        });
+    return _localSaveQueue;
   }
 
   Future<void> _loadConversations() async {
@@ -184,44 +190,41 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       ),
     );
     _sessionsLoaded = true;
-    if (_sessions.isEmpty) _sessions.add(_newSession());
-    var chosen =
-        _sessions.where((s) => s['id'] == _activeSession).firstOrNull ??
-        _sessions.first;
-    if (widget.note != null &&
-        (chosen['noteId'] as String? ?? '') != widget.note!.noteId) {
-      final useExisting = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(_label('当前笔记已切换', 'Current note changed')),
-          content: Text(
-            _label(
-              '将会话切换到当前笔记，还是新建会话？',
-              'Use the current note in this conversation, or start a new conversation?',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(_label('切换当前会话', 'Use current conversation')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(_label('新建会话', 'New conversation')),
-            ),
-          ],
-        ),
-      );
-      if (!mounted) return;
-      if (useExisting == true) {
-        chosen['noteId'] = widget.note!.noteId;
-        chosen['noteTitle'] = widget.note!.title;
-      } else if (useExisting == false) {
-        chosen = _newSession();
-        _sessions.insert(0, chosen);
-      }
+    final note = widget.note;
+    final previous = _sessions
+        .where((s) => s['id'] == _activeSession)
+        .firstOrNull;
+    var chosen = note != null && previous?['noteId'] != note.noteId
+        ? _sessions.where((s) => s['noteId'] == note.noteId).firstOrNull
+        : previous ?? _sessions.firstOrNull;
+    if (chosen == null) {
+      chosen = _newSession(note: note);
+      _sessions.insert(0, chosen);
     }
-    setState(() => _restoreConversation(chosen));
+    final item = chosen;
+    setState(() => _restoreConversation(item));
+    if (previous?['id'] != item['id']) await _cacheConversations();
+  }
+
+  Future<void> _acceptNoteSwitch({required bool create}) async {
+    final note = _noteSwitchTarget;
+    if (note == null || _busy || _mcp?.pending != null) return;
+    setState(() {
+      _noteSwitchTarget = null;
+      if (create) {
+        final item = _newSession(note: note);
+        _sessions.insert(0, item);
+        _restoreConversation(item);
+      } else {
+        final item = _sessions.firstWhere((s) => s['id'] == _activeSession);
+        _noteId = note.noteId;
+        _noteTitle = note.title;
+        item['noteId'] = _noteId;
+        item['noteTitle'] = _noteTitle;
+        _harness?.currentId = _noteId;
+      }
+    });
+    await _persistConversation();
   }
 
   Future<void> _newConversation() async {
@@ -258,10 +261,9 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                                 _label('笔记不可用', 'Note unavailable'),
                     ),
                     onTap: () async {
-                      await _persistConversation();
-                      if (!mounted || !dialogContext.mounted) return;
                       setState(() => _restoreConversation(item));
                       Navigator.pop(dialogContext);
+                      await _cacheConversations();
                     },
                     trailing: IconButton(
                       icon: const Icon(Icons.close),
@@ -288,7 +290,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                               () => _restoreConversation(_sessions.first),
                             );
                           }
-                          await _persistConversation();
+                          await _cacheConversations();
                           if (dialogContext.mounted) refresh(() {});
                         } on Object catch (e) {
                           if (mounted) setState(() => _error = e);
@@ -362,6 +364,15 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     WidgetsBinding.instance.addObserver(this);
     _conversationScroll.addListener(_trackScroll);
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiAssistantPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final note = widget.note;
+    if (!_sessionsLoaded || note?.noteId == oldWidget.note?.noteId) return;
+    _noteSwitchTarget = note?.noteId == _noteId ? null : note;
+    if (_noteSwitchTarget != null) _scrollToLatest();
   }
 
   Future<void> _load() async {
@@ -964,6 +975,31 @@ class _AiAssistantPageState extends State<AiAssistantPage>
             ),
           ),
           const Divider(height: 1),
+          if (_noteSwitchTarget != null)
+            MaterialBanner(
+              content: Text(
+                _label(
+                  '当前笔记已切换，如何处理当前会话？',
+                  'The current note changed. What should happen to this conversation?',
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _busy || _mcp?.pending != null
+                      ? null
+                      : () => _acceptNoteSwitch(create: false),
+                  child: Text(
+                    _label('切换当前会话', 'Use this note in current conversation'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy || _mcp?.pending != null
+                      ? null
+                      : () => _acceptNoteSwitch(create: true),
+                  child: Text(_label('新建会话', 'Start a new conversation')),
+                ),
+              ],
+            ),
           if (_mcp?.pending != null)
             Wrap(
               children: [
