@@ -51,6 +51,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     'title': _label('新会话', 'New conversation'),
     'updatedAt': DateTime.now().millisecondsSinceEpoch,
     'profile': _selected,
+    'mode': AiAuthorization.ask.name,
     'messages': <AiJson>[],
     'state': <String, Object?>{},
   };
@@ -65,6 +66,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     _rows.clear();
     for (final raw in item['messages'] as List? ?? []) {
       final row = AiChannel.object(raw);
+      if (row['role'] != 'user' && row['role'] != 'assistant') continue;
       _rows.add((
         user: row['role'] == 'user',
         text: row['text'] as String? ?? '',
@@ -82,7 +84,11 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     }
     _editingRow = null;
     _activeDiffRow = null;
-    _mode = AiAuthorization.ask;
+    _mode =
+        AiAuthorization.values
+            .where((mode) => mode.name == item['mode'])
+            .firstOrNull ??
+        AiAuthorization.ask;
     _scrollToLatest();
   }
 
@@ -94,6 +100,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         .map((r) => {'role': r.user ? 'user' : 'assistant', 'text': r.text})
         .toList();
     item['profile'] = _selected;
+    item['mode'] = _mode.name;
     item['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
     if (_rows.any((r) => r.user)) {
       item['title'] = String.fromCharCodes(
@@ -158,6 +165,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         item['id'] = entry['id'];
         item['noteId'] = entry['noteId'];
         item['noteTitle'] = entry['noteTitle'] ?? item['noteTitle'];
+        item['title'] = entry['title'] ?? item['title'];
         final index = _sessions.indexWhere((s) => s['id'] == item['id']);
         if (index < 0) {
           _sessions.add(item);
@@ -170,6 +178,11 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       if (mounted) setState(() => _error = e);
     }
     if (!mounted) return;
+    _sessions.sort(
+      (a, b) => ((b['updatedAt'] as num?) ?? 0).compareTo(
+        (a['updatedAt'] as num?) ?? 0,
+      ),
+    );
     _sessionsLoaded = true;
     if (_sessions.isEmpty) _sessions.add(_newSession());
     var chosen =
@@ -760,8 +773,6 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       _harness ??= _createHarness();
       await _persistConversation();
       if (_editingRow case final int index) {
-        final ordinal = _rows.take(index).where((row) => row.user).length;
-        if (!_harness!.rewindToUser(ordinal)) throw StateError('aiInvalidTask');
         _rows.removeRange(index, _rows.length);
         _editingRow = null;
       }
@@ -772,6 +783,16 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         });
         _scrollToLatest();
       }
+      _harness!.prepareDialogueHistory(
+        _rows
+            .take(_rows.length - 1)
+            .map(
+              (row) => {
+                'role': row.user ? 'user' : 'assistant',
+                'text': row.text,
+              },
+            ),
+      );
       final repliesBefore = _rows.where((row) => !row.user).length;
       await _harness!.run(prompt, profile);
       if (mounted && _rows.where((row) => !row.user).length == repliesBefore) {
@@ -1071,8 +1092,10 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                   ],
                   onChanged: _busy
                       ? null
-                      : (mode) {
-                          if (mode != null) setState(() => _mode = mode);
+                      : (mode) async {
+                          if (mode == null || mode == _mode) return;
+                          setState(() => _mode = mode);
+                          await _persistConversation();
                         },
                 ),
               ],

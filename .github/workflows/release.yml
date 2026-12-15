@@ -10,9 +10,9 @@ on:
         required: true
         type: string
       maven_central_mirror:
-        description: Use the Google Cloud Maven Central mirror when Maven Central is throttled
+        description: Use the Google Cloud Maven Central mirror (also used by tag builds)
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -88,7 +88,7 @@ jobs:
       - run: flutter config --jdk-dir "$JAVA_HOME"
       - run: flutter pub get --enforce-lockfile
       - name: Use the Maven Central mirror
-        if: github.event_name == 'workflow_dispatch' && inputs.maven_central_mirror
+        if: github.event_name == 'push' || inputs.maven_central_mirror
         shell: bash
         run: |
           init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
@@ -108,9 +108,14 @@ jobs:
           gradle.beforeSettings { settings ->
               // Covers the main Android build and Flutter's included Gradle build.
               // Try Central before the plugin portal, which can redirect to the throttled host.
-              settings.pluginManagement.repositories.maven {
-                  name = 'GoogleMavenCentralMirror'
-                  url = mirror
+              settings.pluginManagement.repositories {
+                  maven {
+                      name = 'GoogleMavenCentralMirror'
+                      url = mirror
+                  }
+                  // An explicit repository list replaces Gradle's implicit
+                  // plugin portal, which provides the Kotlin DSL plugin marker.
+                  gradlePluginPortal()
               }
               mirrorCentral(settings.pluginManagement.repositories)
               mirrorCentral(settings.dependencyResolutionManagement.repositories)

@@ -2446,8 +2446,12 @@ const messages = <String, (String, String)>{
     "Context still exceeds the model window after compression. Check the configured context capacity or reduce the request.",
   ),
   "aiCompactionFailed": (
-    "对话上下文压缩失败，原始对话已保留，请重试。",
-    "Context compression failed. The original conversation is retained. Retry the request.",
+    "对话上下文压缩失败，原始对话已保留。",
+    "Context compression failed. The original conversation has been retained.",
+  ),
+  "aiRepeatedNoteRead": (
+    "模型重复请求同一页笔记，本轮已停止。",
+    "The model tried to read the same note page again. This run has stopped.",
   ),
   "aiHistoryCompacted": (
     "这条消息已合并到上下文摘要，请发送新消息以继续。",

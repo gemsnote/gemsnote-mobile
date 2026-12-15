@@ -35,6 +35,32 @@ void main() {
         confirmOperation: (_, _) async => true,
       );
   test(
+    'a new turn sends saved dialogue, excluding earlier tool output',
+    () async {
+      final agent = fixture((payload) async {
+        final messages = (payload['messages'] as List).cast<AiJson>();
+        expect(messages.skip(1).map((message) => message['content']), [
+          'Saved question',
+          'Saved answer',
+          'Next prompt',
+        ]);
+        expect(messages.any((message) => message['role'] == 'tool'), false);
+        return {
+          'Result': {
+            'message': {'role': 'assistant', 'content': 'New answer'},
+          },
+        };
+      });
+      agent.messages.add({'role': 'tool', 'content': 'Old result'});
+      agent.prepareDialogueHistory([
+        {'role': 'user', 'text': 'Saved question'},
+        {'role': 'assistant', 'text': 'Saved answer'},
+        {'role': 'mcp', 'text': 'Tool status'},
+      ]);
+      await agent.run('Next prompt', {'id': id, 'version': 1});
+    },
+  );
+  test(
     'client can continue beyond eight rounds with one server run ID',
     () async {
       final payloads = <AiJson>[];
@@ -52,7 +78,10 @@ void main() {
                     'type': 'function',
                     'function': {
                       'name': 'read_note',
-                      'arguments': jsonEncode({'noteId': id}),
+                      'arguments': jsonEncode({
+                        'noteId': id,
+                        'count': payloads.length,
+                      }),
                     },
                   },
                 ],
@@ -63,6 +92,46 @@ void main() {
       await agent.run('Read', {'id': id, 'version': 1});
       expect(payloads.length, 13);
       expect(payloads.map((p) => p['runId']).toSet().length, 1);
+    },
+  );
+  test(
+    'stops repeated reads and returns note metadata usable by API2',
+    () async {
+      final payloads = <AiJson>[];
+      final agent = fixture((payload) async {
+        payloads.add(jsonDecode(jsonEncode(payload)) as AiJson);
+        return {
+          'Result': {
+            'message': {
+              'role': 'assistant',
+              'content': '',
+              'tool_calls': [
+                {
+                  'id': 'read${payloads.length}',
+                  'type': 'function',
+                  'function': {'name': 'read_note', 'arguments': '{}'},
+                },
+              ],
+            },
+          },
+        };
+      });
+      await expectLater(
+        agent.run('Read', {'id': id, 'version': 1}),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.code,
+            'code',
+            'aiRepeatedNoteRead',
+          ),
+        ),
+      );
+      expect(payloads, hasLength(2));
+      final result = jsonDecode(
+        (payloads.last['messages'] as List).last['content'] as String,
+      ) as AiJson;
+      expect((result['note'] as Map)['NoteId'], id);
+      expect(result['content'], 'Body');
     },
   );
   test(

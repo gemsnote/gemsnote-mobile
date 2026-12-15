@@ -41,6 +41,7 @@ const errorMessageKeys = <String, String>{
   'aiTaskLimit': 'aiTaskLimit',
   'aiTestRateLimited': 'aiTestRateLimited',
   'aiInvalidProviderResponse': 'aiProviderUnavailable',
+  'aiRepeatedNoteRead': 'aiRepeatedNoteRead',
   'aiProviderUnavailable': 'aiProviderUnavailable',
   'aiProviderCredentialsRejected': 'aiProviderCredentialsRejected',
   'aiProviderRateLimited': 'aiProviderRateLimited',

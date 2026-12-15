@@ -33,6 +33,7 @@ class AiUiRepository implements AuthRepository {
   Note note;
   int saves = 0;
   bool offline = false;
+  bool replyWithoutTools = false;
   String? conversationCache;
   final conversations = <String, AiJson>{};
   @override
@@ -107,7 +108,9 @@ class AiUiRepository implements AuthRepository {
           final failed = (payload['messages'] as List)
               .where((m) => m['role'] == 'tool')
               .any((m) => jsonDecode(m['content'])['error'] != null);
-          final tool = step == 0
+          final tool = replyWithoutTools
+              ? null
+              : step == 0
               ? {
                   'name': 'read_note',
                   'arguments': jsonEncode({'noteId': id}),
@@ -218,6 +221,40 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('loads account dialogue and authorization with an empty cache', (
+    tester,
+  ) async {
+    final repo = AiUiRepository();
+    const id = '507f1f77bcf86cd799439019';
+    repo.conversations[id] = {
+      'id': id,
+      'noteId': AiUiRepository.id,
+      'title': 'From another device',
+      'snapshot': jsonEncode({
+        'state': {'messages': []},
+        'messages': [
+          {'role': 'user', 'text': 'Saved question'},
+          {'role': 'mcp', 'text': 'MCP activity'},
+          {'role': 'assistant', 'text': 'Saved answer'},
+        ],
+        'mode': 'read',
+      }),
+    };
+    await open(tester, repository: repo);
+    expect(find.text('Saved question'), findsOneWidget);
+    expect(find.text('Saved answer'), findsOneWidget);
+    expect(find.text('MCP activity'), findsNothing);
+    expect(
+      tester
+          .widget<DropdownButton<AiAuthorization>>(
+            find.byType(DropdownButton<AiAuthorization>),
+          )
+          .value,
+      AiAuthorization.read,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'newer local conversation survives server restore and can be deleted with confirmation',
     (tester) async {
@@ -321,6 +358,7 @@ void main() {
       '507f1f77bcf86cd799439015',
     );
 
+    repo.replyWithoutTools = true;
     await send(tester, 'Second prompt');
     await pumpUntil(
       tester,
@@ -330,6 +368,12 @@ void main() {
     expect(repo.payloads.last['conversationId'], conversationId);
     expect(repo.payloads.last['profileId'], '507f1f77bcf86cd799439015');
     expect(repo.payloads.last['profileVersion'], 2);
+    expect(
+      (repo.payloads.last['messages'] as List).cast<Map>().any(
+        (message) => message['role'] == 'tool',
+      ),
+      false,
+    );
     expect(
       (repo.payloads.last['messages'] as List).cast<Map>().map(
         (message) => message['content'],
