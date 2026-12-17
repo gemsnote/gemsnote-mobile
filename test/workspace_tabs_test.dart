@@ -8,6 +8,7 @@ import 'package:gemsnote/domain/models/notebook.dart';
 import 'package:gemsnote/domain/models/shared_note.dart';
 import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
+import 'package:gemsnote/ui/ai_assistant_page.dart';
 import 'package:gemsnote/ui/shared_notes_page.dart';
 import 'package:gemsnote/ui/workspace_page.dart';
 import 'package:http/testing.dart';
@@ -141,7 +142,16 @@ void main() {
       expect(repo.sharedLoads, 0); // Shared is loaded only when first selected.
       expect(find.text('我共享的'), findsOneWidget);
       expect(find.text('共享笔记'), findsNothing);
+      expect(find.byIcon(Icons.auto_awesome).hitTestable(), findsOneWidget);
       await tester.tap(find.text('所有笔记'));
+      await settle();
+      await tester.tap(find.byIcon(Icons.auto_awesome));
+      await settle();
+      expect(
+        tester.widget<AiAssistantPage>(find.byType(AiAssistantPage)).note,
+        isNull,
+      );
+      await tester.pageBack();
       await settle();
       await tab(1);
       expect(find.byIcon(Icons.arrow_back), findsNothing);

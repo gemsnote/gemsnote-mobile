@@ -1218,6 +1218,29 @@ class _WorkspacePageState extends State<WorkspacePage>
     if (mounted) await _reloadNotes();
   }
 
+  Future<bool> _openAI(Note? note) async =>
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => AiAssistantPage(
+            repository: widget.repository,
+            session: widget.session,
+            note: note,
+          ),
+        ),
+      ) ??
+      false;
+
+  Widget get _generalAIButton => IconButton(
+    tooltip: tr(context, 'aiTitle'),
+    icon: const Icon(Icons.auto_awesome),
+    onPressed: _loggingOut ? null : _openGeneralAI,
+  );
+
+  Future<void> _openGeneralAI() async {
+    final changed = await _openAI(null);
+    if (changed && mounted) await _reloadNotes();
+  }
+
   bool _loadingNoteBody = false;
   Future<void> _openReader(Note note) async {
     if (_loadingNoteBody) return;
@@ -1256,19 +1279,7 @@ class _WorkspacePageState extends State<WorkspacePage>
           externalImages: note.blockExternalMedia
               ? widget.repository.externalImageAccess(widget.session, note)
               : null,
-          onAI: note.isTrash
-              ? null
-              : () async =>
-                    await Navigator.of(readerContext).push<bool>(
-                      MaterialPageRoute(
-                        builder: (_) => AiAssistantPage(
-                          repository: widget.repository,
-                          session: widget.session,
-                          note: note,
-                        ),
-                      ),
-                    ) ??
-                    false,
+          onAI: note.isTrash ? null : () => _openAI(note),
           loadCachedSharing: () async =>
               (await widget.repository.sharingNavigation(widget.session))
                   .recipientsFor(note.noteId),
@@ -1501,19 +1512,7 @@ class _WorkspacePageState extends State<WorkspacePage>
           externalImages: note.blockExternalMedia
               ? widget.repository.externalImageAccess(widget.session, note)
               : null,
-          onAI: note.isTrash
-              ? null
-              : (source) async =>
-                    await Navigator.of(context).push<bool>(
-                      MaterialPageRoute(
-                        builder: (_) => AiAssistantPage(
-                          repository: widget.repository,
-                          session: widget.session,
-                          note: source,
-                        ),
-                      ),
-                    ) ??
-                    false,
+          onAI: note.isTrash ? null : _openAI,
           uploadImage: (image) async {
             await _stopFileCache();
             return widget.repository.uploadNoteImage(
@@ -2297,6 +2296,7 @@ class _WorkspacePageState extends State<WorkspacePage>
     }
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 10,
         title: Row(
           children: [
             Image.asset('assets/images/gemsnote_s.png', width: 32, height: 32),
@@ -2314,6 +2314,7 @@ class _WorkspacePageState extends State<WorkspacePage>
         bottom: _syncStatus,
         foregroundColor: Colors.white,
         actions: [
+          _generalAIButton,
           if (_shareInbox.supported) _shareButton,
           IconButton(
             tooltip: tr(context, 'm0410'),
@@ -2805,6 +2806,7 @@ class _WorkspacePageState extends State<WorkspacePage>
             ),
           ],
           if (_shareInbox.supported) _shareButton,
+          if (_selectedNotes.isEmpty) _generalAIButton,
           PopupMenuButton<NoteSort>(
             tooltip: trNow(context, 'm0535'),
             icon: const Icon(Icons.sort),

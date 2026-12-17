@@ -45,10 +45,19 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   String _label(String zh, String en) =>
       Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
 
-  AiJson _newSession({Note? note}) => {
+  // Other clients may have an unresolved operation saved with the dialogue.
+  bool _hasConversation(AiJson item) {
+    final messages = item['messages'];
+    final state = item['state'];
+    return messages is List && messages.isNotEmpty ||
+        state is Map &&
+            (state['pendingWrite'] != null || state['pendingMCP'] != null);
+  }
+
+  AiJson _newSession(Note? note) => {
     'id': _conversationId(),
-    'noteId': note?.noteId ?? _noteId,
-    'noteTitle': note?.title ?? _noteTitle,
+    'noteId': note?.noteId ?? '',
+    'noteTitle': note?.title ?? '',
     'title': _label('新会话', 'New conversation'),
     'updatedAt': DateTime.now().millisecondsSinceEpoch,
     'profile': _selected,
@@ -79,9 +88,12 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       _selected = _profiles.firstOrNull?['id'] as String?;
     }
     _harness = _createHarness();
-    final state = AiChannel.object(item['state']);
-    if (state.isNotEmpty) {
-      _harness!.restore(state, savedProfileId: savedProfileId);
+    final state = item['state'];
+    if (state is Map && state.isNotEmpty) {
+      _harness!.restore(
+        AiChannel.object(state),
+        savedProfileId: savedProfileId,
+      );
     }
     _editingRow = null;
     _activeDiffRow = null;
@@ -103,6 +115,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
         .toList();
     item['profile'] = _selected;
     item['mode'] = _mode.name;
+    if (!_hasConversation(item)) return Future.value();
     item['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
     if (_rows.any((r) => r.user)) {
       item['title'] = String.fromCharCodes(
@@ -134,9 +147,12 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   }
 
   Future<void> _cacheConversations() {
+    final saved = _sessions.where(_hasConversation).toList();
     final cache = jsonEncode({
-      'activeSessionId': _activeSession,
-      'sessions': _sessions,
+      'activeSessionId': saved.any((s) => s['id'] == _activeSession)
+          ? _activeSession
+          : null,
+      'sessions': saved,
     });
     _localSaveQueue = _localSaveQueue
         .then(
@@ -155,19 +171,25 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       if (raw != null) {
         final cache = AiChannel.object(jsonDecode(raw));
         _sessions.addAll(
-          (cache['sessions'] as List? ?? []).map(AiChannel.object),
+          (cache['sessions'] as List? ?? [])
+              .map(AiChannel.object)
+              .where(_hasConversation),
         );
         _activeSession = cache['activeSessionId'] as String?;
       }
     } on Object catch (_) {}
     try {
-      final result = await _channel!.request('/api2/ai/client-sessions');
+      final result = await _channel!.request(
+        '/api2/ai/client-sessions',
+        query: {'noteId': widget.note?.noteId ?? 'unlinked'},
+      );
       for (final raw in result['Sessions'] as List? ?? []) {
         final entry = AiChannel.object(raw);
         final snapshot = entry['snapshot'];
         final item = AiChannel.object(
           snapshot is String ? jsonDecode(snapshot) : snapshot,
         );
+        if (!_hasConversation(item)) continue;
         item['id'] = entry['id'];
         item['noteId'] = entry['noteId'];
         item['noteTitle'] = entry['noteTitle'] ?? item['noteTitle'];
@@ -184,26 +206,32 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       if (mounted) setState(() => _error = e);
     }
     if (!mounted) return;
+    for (final item in _sessions) {
+      item['noteId'] = (item['noteId'] as String? ?? '').trim();
+    }
     _sessions.sort(
       (a, b) => ((b['updatedAt'] as num?) ?? 0).compareTo(
         (a['updatedAt'] as num?) ?? 0,
       ),
     );
     _sessionsLoaded = true;
-    final note = widget.note;
-    final previous = _sessions
-        .where((s) => s['id'] == _activeSession)
-        .firstOrNull;
-    var chosen = note != null && previous?['noteId'] != note.noteId
-        ? _sessions.where((s) => s['noteId'] == note.noteId).firstOrNull
-        : previous ?? _sessions.firstOrNull;
-    if (chosen == null) {
-      chosen = _newSession(note: note);
-      _sessions.insert(0, chosen);
-    }
-    final item = chosen;
+    final previous = _activeSession;
+    final item = _conversationForNote(widget.note);
     setState(() => _restoreConversation(item));
-    if (previous?['id'] != item['id']) await _cacheConversations();
+    if (previous != item['id'] && _hasConversation(item)) {
+      await _cacheConversations();
+    }
+  }
+
+  AiJson _conversationForNote(Note? note) {
+    final matches = _sessions.where((s) => s['noteId'] == (note?.noteId ?? ''));
+    final saved =
+        matches.where((s) => s['id'] == _activeSession).firstOrNull ??
+        matches.firstOrNull;
+    if (saved != null) return saved;
+    final draft = _newSession(note);
+    _sessions.insert(0, draft);
+    return draft;
   }
 
   Future<void> _acceptNoteSwitch({required bool create}) async {
@@ -212,7 +240,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     setState(() {
       _noteSwitchTarget = null;
       if (create) {
-        final item = _newSession(note: note);
+        final item = _newSession(note);
         _sessions.insert(0, item);
         _restoreConversation(item);
       } else {
@@ -227,16 +255,13 @@ class _AiAssistantPageState extends State<AiAssistantPage>
     await _persistConversation();
   }
 
-  Future<void> _newConversation() async {
+  void _newConversation() {
     if (_busy || _mcp?.pending != null) return;
-    await _persistConversation();
-    if (!mounted) return;
-    final item = _newSession();
+    final item = _newSession(widget.note);
     setState(() {
       _sessions.insert(0, item);
       _restoreConversation(item);
     });
-    await _persistConversation();
   }
 
   Future<void> _showConversations() async {
@@ -278,16 +303,19 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                           return;
                         }
                         try {
-                          await _saveQueue;
-                          await _channel!.request(
-                            '/api2/ai/client-sessions/${item['id']}',
-                            method: 'DELETE',
-                          );
+                          if (_hasConversation(item)) {
+                            await _saveQueue;
+                            await _channel!.request(
+                              '/api2/ai/client-sessions/${item['id']}',
+                              method: 'DELETE',
+                            );
+                          }
                           _sessions.remove(item);
-                          if (_sessions.isEmpty) _sessions.add(_newSession());
                           if (item['id'] == _activeSession) {
                             setState(
-                              () => _restoreConversation(_sessions.first),
+                              () => _restoreConversation(
+                                _conversationForNote(widget.note),
+                              ),
                             );
                           }
                           await _cacheConversations();
@@ -866,12 +894,12 @@ class _AiAssistantPageState extends State<AiAssistantPage>
           IconButton(
             icon: const Icon(Icons.add),
             tooltip: _label('新建会话', 'New conversation'),
-            onPressed: _busy ? null : _newConversation,
+            onPressed: _busy || !_sessionsLoaded ? null : _newConversation,
           ),
           IconButton(
             icon: const Icon(Icons.forum_outlined),
             tooltip: _label('会话列表', 'Conversations'),
-            onPressed: _busy ? null : _showConversations,
+            onPressed: _busy || !_sessionsLoaded ? null : _showConversations,
           ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),

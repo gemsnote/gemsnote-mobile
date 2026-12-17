@@ -35,6 +35,7 @@ class AiUiRepository implements AuthRepository {
   bool offline = false;
   bool replyWithoutTools = false;
   String? conversationCache;
+  String? requestedNoteId;
   final conversations = <String, AiJson>{};
   @override
   Future<String?> readAIConversations(StoredSession _) async =>
@@ -68,6 +69,7 @@ class AiUiRepository implements AuthRepository {
             conversations[body['id'] as String] = body;
             result = {'Ok': true};
           } else {
+            requestedNoteId = r.url.queryParameters['noteId'];
             result = {'Ok': true, 'Sessions': conversations.values.toList()};
           }
         } else if (r.url.path.startsWith('/api2/ai/client-sessions/') &&
@@ -188,14 +190,14 @@ void main() {
     WidgetTester tester, {
     bool private = false,
     AiUiRepository? repository,
-    ValueNotifier<Note>? currentNote,
+    ValueNotifier<Note?>? currentNote,
   }) async {
     final repo = repository ?? AiUiRepository(private: private);
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    Widget assistant(Note note) =>
+    Widget assistant(Note? note) =>
         AiAssistantPage(repository: repo, session: repo.session, note: note);
     await tester.pumpWidget(
       MaterialApp(
@@ -310,6 +312,91 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('opening without a note restores only unlinked history', (
+    tester,
+  ) async {
+    final repo = AiUiRepository()..replyWithoutTools = true;
+    final selected = ValueNotifier<Note?>(null);
+    addTearDown(selected.dispose);
+    const linked = '507f1f77bcf86cd799439019';
+    repo.conversations[linked] = {
+      'id': linked,
+      'noteId': repo.note.noteId,
+      'snapshot': {
+        'noteTitle': repo.note.title,
+        'messages': [
+          {'role': 'user', 'text': 'Linked history'},
+        ],
+      },
+    };
+    repo.conversationCache = jsonEncode({
+      'activeSessionId': linked,
+      'sessions': [],
+    });
+    await open(tester, repository: repo, currentNote: selected);
+    expect(repo.requestedNoteId, 'unlinked');
+    expect(find.text('未关联笔记'), findsOneWidget);
+    expect(find.text('Linked history'), findsNothing);
+    await send(tester, 'General question');
+    await tester.pumpAndSettle();
+    expect(find.text('Harness completed'), findsOneWidget);
+    final general = repo.conversations.values.singleWhere(
+      (item) => item['noteId'] == '',
+    );
+    expect(
+      repo.payloads.single['messages'].toString(),
+      isNot(contains('Linked history')),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    // Older servers can return a blank-padded CHAR(24) field.
+    general['noteId'] = ' ' * 24;
+    repo.conversationCache = jsonEncode({
+      'activeSessionId': linked,
+      'sessions': [],
+    });
+    await open(tester, repository: repo, currentNote: selected);
+    expect(find.text('General question'), findsOneWidget);
+    expect(find.text('Linked history'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    await open(tester, repository: repo);
+    expect(repo.requestedNoteId, repo.note.noteId);
+    expect(find.text('Linked history'), findsOneWidget);
+    expect(find.text('General question'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('empty conversations stay temporary even after changing models', (
+    tester,
+  ) async {
+    final repo = await open(tester);
+    expect(repo.conversationCache, isNull);
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fixture · fixture'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Second · other').last);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(repo.conversationCache, isNull);
+    expect(repo.conversations, isEmpty);
+
+    repo.replyWithoutTools = true;
+    await open(tester, repository: repo);
+    await send(tester, 'Keep me');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep me'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(repo.conversations, hasLength(1));
+    expect(jsonDecode(repo.conversationCache!)['sessions'], hasLength(1));
+    await open(tester, repository: repo);
+    expect(find.text('Keep me'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('switching notes brings the conversation choice into view', (
     tester,
   ) async {
@@ -355,12 +442,8 @@ void main() {
     expect(find.text('Other note'), findsOneWidget);
     expect(find.byType(MaterialBanner), findsNothing);
     expect(repo.conversations[id]!['noteId'], original.noteId);
-    expect(
-      repo.conversations.values.any(
-        (session) => session['noteId'] == other.noteId,
-      ),
-      isTrue,
-    );
+    expect(repo.conversations.keys, [id]);
+    expect(jsonDecode(repo.conversationCache!)['sessions'], hasLength(1));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
