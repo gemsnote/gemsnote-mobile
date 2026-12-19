@@ -136,6 +136,8 @@ void main() {
         );
         await settle();
         expect(find.byType(NoteEditorPage), findsOneWidget);
+        expect(find.byTooltip('预览 Markdown'), findsOneWidget);
+        expect(find.byType(TextField).last.hitTestable(), findsOneWidget);
         expect(
           tester
               .widget<NoteEditorPage>(find.byType(NoteEditorPage))

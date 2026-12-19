@@ -203,12 +203,7 @@ class _WorkspacePageState extends State<WorkspacePage>
           );
           if (!mounted || target == null) return;
           final editor = await widget.repository.defaultEditor(widget.session);
-          final note = await widget.repository.createNote(
-            widget.session,
-            notebookId: target,
-            isMarkdown: editor.isMarkdown,
-          );
-          if (mounted) await _editNote(note);
+          if (mounted) await _createAndEditNote(target, editor);
         } else {
           if (mounted) await _openAllNotes();
         }
@@ -1693,10 +1688,8 @@ class _WorkspacePageState extends State<WorkspacePage>
   );
 
   Future<void> _showCreateMenu() async {
-    if (_createMenuOpen ||
-        _syncing ||
-        _loggingOut ||
-        _selectedNotebook == null) {
+    final notebook = _selectedNotebook;
+    if (_createMenuOpen || _syncing || _loggingOut || notebook == null) {
       return;
     }
     setState(() => _createMenuOpen = true);
@@ -1706,7 +1699,7 @@ class _WorkspacePageState extends State<WorkspacePage>
       final alternate = editor == DefaultEditor.html
           ? DefaultEditor.markdown
           : DefaultEditor.html;
-      final action = await showModalBottomSheet<String>(
+      final selected = await showModalBottomSheet<DefaultEditor>(
         context: context,
         builder: (context) => SafeArea(
           child: Wrap(
@@ -1717,7 +1710,7 @@ class _WorkspacePageState extends State<WorkspacePage>
                 subtitle: Text(
                   trNow(context, 'm0500', [trLabel(context, editor.label)]),
                 ),
-                onTap: () => Navigator.pop(context, editor.name),
+                onTap: () => Navigator.pop(context, editor),
               ),
               ListTile(
                 leading: Icon(
@@ -1730,14 +1723,14 @@ class _WorkspacePageState extends State<WorkspacePage>
                         : trNow(context, 'm0501'),
                   ]),
                 ),
-                onTap: () => Navigator.pop(context, alternate.name),
+                onTap: () => Navigator.pop(context, alternate),
               ),
             ],
           ),
         ),
       );
-      if (!mounted || action == null) return;
-      await _createNote(DefaultEditor.values.byName(action).isMarkdown);
+      if (!mounted || selected == null) return;
+      await _createAndEditNote(notebook.notebookId, selected);
     } on Object catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1749,15 +1742,16 @@ class _WorkspacePageState extends State<WorkspacePage>
     }
   }
 
-  Future<void> _createNote(bool isMarkdown) async {
-    final notebook = _selectedNotebook;
-    if (notebook == null) return;
+  Future<void> _createAndEditNote(
+    String notebookId,
+    DefaultEditor editor,
+  ) async {
     final note = await widget.repository.createNote(
       widget.session,
-      notebookId: notebook.notebookId,
-      isMarkdown: isMarkdown,
+      notebookId: notebookId,
+      isMarkdown: editor.isMarkdown,
     );
-    await _editNote(note);
+    if (mounted) await _editNote(note);
   }
 
   Future<void> _importNote(Notebook book) async {

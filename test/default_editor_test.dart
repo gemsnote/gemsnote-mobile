@@ -9,6 +9,7 @@ import 'package:gemsnote/repositories/auth_repository.dart';
 import 'package:gemsnote/sync/sync_coordinator.dart';
 import 'package:gemsnote/ui/default_editor_dialog.dart';
 import 'package:gemsnote/ui/note_editor_page.dart';
+import 'package:gemsnote/ui/note_reader_page.dart';
 import 'package:gemsnote/ui/workspace_page.dart';
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -17,7 +18,7 @@ import 'data/cached_login_test.dart' show MemorySessions;
 
 void main() {
   testWidgets(
-    'workspace saves preference and uses it for new notes, with explicit alternate',
+    'new notes open for editing in the default or alternate format, saved notes open for reading',
     (tester) async {
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
@@ -89,6 +90,16 @@ void main() {
       expect(find.text('默认：Markdown'), findsOneWidget);
       await tester.tap(find.text('新建笔记'));
       await settle();
+      expect(find.byTooltip('预览 Markdown'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byType(TextField).first)
+            .focusNode!
+            .hasFocus,
+        isTrue,
+      );
+      await tester.enterText(find.byType(TextField).first, 'Draft title');
+      await tester.enterText(find.byType(TextField).last, 'First paragraph');
       expect(
         tester
             .widget<NoteEditorPage>(find.byType(NoteEditorPage))
@@ -98,10 +109,21 @@ void main() {
       );
       await tester.tap(find.byTooltip('保存到本地'));
       await settle();
+      await tester.tap(find.text('Draft title'));
+      await settle();
+      expect(find.byType(NoteReaderPage), findsOneWidget);
+      expect(
+        tester.widget<NoteReaderPage>(find.byType(NoteReaderPage)).note.content,
+        'First paragraph',
+      );
+      await tester.pageBack();
+      await settle();
       await tester.tap(find.byType(FloatingActionButton));
       await settle();
       await tester.tap(find.text('新建富文本'));
       await settle();
+      expect(find.byTooltip('预览富文本'), findsOneWidget);
+      expect(find.byType(TextField).last.hitTestable(), findsOneWidget);
       expect(
         tester
             .widget<NoteEditorPage>(find.byType(NoteEditorPage))
