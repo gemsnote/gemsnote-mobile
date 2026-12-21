@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -36,6 +37,7 @@ class AiUiRepository implements AuthRepository {
   bool replyWithoutTools = false;
   String? conversationCache;
   String? requestedNoteId;
+  Completer<void>? historyGate;
   final conversations = <String, AiJson>{};
   @override
   Future<String?> readAIConversations(StoredSession _) async =>
@@ -70,6 +72,7 @@ class AiUiRepository implements AuthRepository {
             result = {'Ok': true};
           } else {
             requestedNoteId = r.url.queryParameters['noteId'];
+            await historyGate?.future;
             result = {'Ok': true, 'Sessions': conversations.values.toList()};
           }
         } else if (r.url.path.startsWith('/api2/ai/client-sessions/') &&
@@ -191,6 +194,7 @@ void main() {
     bool private = false,
     AiUiRepository? repository,
     ValueNotifier<Note?>? currentNote,
+    bool settle = true,
   }) async {
     final repo = repository ?? AiUiRepository(private: private);
     tester.view.physicalSize = const Size(412, 915);
@@ -217,7 +221,7 @@ void main() {
               ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
     return repo;
   }
 
@@ -246,7 +250,21 @@ void main() {
         'mode': 'read',
       }),
     };
-    await open(tester, repository: repo);
+    final historyGate = repo.historyGate = Completer<void>();
+    await open(tester, repository: repo, settle: false);
+    await pumpUntil(tester, () => repo.requestedNoteId != null);
+    expect(find.text('正在加载…'), findsOneWidget);
+    expect(find.text('Saved question'), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).enabled,
+      false,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('正在加载…'), findsOneWidget);
+    historyGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('正在加载…'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField).last).enabled, true);
     expect(find.text('Saved question'), findsOneWidget);
     expect(find.text('Saved answer'), findsOneWidget);
     expect(find.text('MCP activity'), findsNothing);

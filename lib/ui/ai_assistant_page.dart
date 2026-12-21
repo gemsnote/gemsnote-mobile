@@ -382,6 +382,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
   int? _editingRow;
   AiAuthorization _mode = AiAuthorization.ask;
   bool _busy = false, _loading = true, _changed = false;
+  bool get _loadingConversation => _loading && !_sessionsLoaded;
   Object? _error;
   Cancellation? _run;
   @override
@@ -904,7 +905,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: tr(context, 'aiModels'),
-            onPressed: _busy
+            onPressed: _busy || _loadingConversation
                 ? null
                 : () async {
                     await Navigator.push(
@@ -923,7 +924,8 @@ class _AiAssistantPageState extends State<AiAssistantPage>
       ),
       body: Column(
         children: [
-          if (_loading) const LinearProgressIndicator(),
+          if (_loading && !_loadingConversation)
+            const LinearProgressIndicator(),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.all(8),
@@ -989,7 +991,21 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                     );
                   },
                 ),
-                if (!_followConversation)
+                if (_loadingConversation)
+                  Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(_label('正在加载…', 'Loading…')),
+                      ],
+                    ),
+                  ),
+                if (!_loadingConversation && !_followConversation)
                   Positioned(
                     right: 12,
                     bottom: 12,
@@ -1084,6 +1100,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
               },
               child: TextField(
                 controller: _input,
+                enabled: !_loadingConversation,
                 minLines: 1,
                 maxLines: 5,
                 textInputAction: TextInputAction.send,
@@ -1154,7 +1171,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>
                         ),
                       ),
                   ],
-                  onChanged: _busy
+                  onChanged: _busy || _loadingConversation
                       ? null
                       : (mode) async {
                           if (mode == null || mode == _mode) return;
