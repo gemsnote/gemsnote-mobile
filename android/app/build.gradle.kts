@@ -8,12 +8,16 @@ val releaseStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val unsignedRelease = providers.environmentVariable("GEMSNOTE_UNSIGNED_RELEASE")
+    .map { it == "true" }
+    .orElse(false)
+    .get()
 val appLinkHost = providers.gradleProperty("GEMSNOTE_LINK_HOST")
     .orElse("links.gemsnote.invalid")
 
-// Debug builds never require production credentials; release cannot fall back.
+// Only an explicit unsigned build can omit the release credentials.
 gradle.taskGraph.whenReady {
-    if (allTasks.any { it.project == project && it.name.contains("Release") }) {
+    if (!unsignedRelease && allTasks.any { it.project == project && it.name.contains("Release") }) {
         check(listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
             .all { !it.isNullOrBlank() }) {
             "Release signing requires ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD"
@@ -25,6 +29,7 @@ gradle.taskGraph.whenReady {
 android {
     namespace = "com.github.gemsnote"
     compileSdk = flutter.compileSdkVersion
+    buildToolsVersion = "36.0.0"
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -59,7 +64,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (unsignedRelease) null else signingConfigs.getByName("release")
         }
     }
 }

@@ -105,8 +105,8 @@ build_android() {
   fi
   # --no-pub also skips regenerating release registrants in the pinned Flutter.
   # A previous pub get/test includes dev-only plugins such as integration_test.
-  "$flutter_bin" build apk --release --build-name "$version" --build-number "$build_number"
-  "$flutter_bin" build appbundle --release --build-name "$version" --build-number "$build_number"
+  GEMSNOTE_UNSIGNED_RELEASE=false "$flutter_bin" build apk --release --build-name "$version" --build-number "$build_number"
+  GEMSNOTE_UNSIGNED_RELEASE=false "$flutter_bin" build appbundle --release --build-name "$version" --build-number "$build_number"
   mkdir -p -- "$release_dir"
   source="build/app/outputs/flutter-apk/app-release.apk"
   destination="$release_dir/gemsnote-$version-android.apk"

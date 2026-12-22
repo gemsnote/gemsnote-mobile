@@ -17,16 +17,20 @@ iOS 正式签名和发布尚未实现，不发布模拟器包冒充 IPA。
 
 ## 版本与产物
 
-版本在 `pubspec.yaml` 的 `version: 2.0.2+7` 维护：tag 对应 `2.0.2`，
-`+7` 是安装包构建号。发布时递增构建号；tag 必须指向包含对应版本配置的提交。
-工作流先严格校验 tag，再运行全量测试，然后用 Java 17 构建签名 Release：
+版本在 `pubspec.yaml` 的 `version: 2.0.3+8` 维护：tag 对应 `2.0.3`，
+`+8` 是安装包构建号。发布时递增构建号；tag 必须指向包含对应版本配置的提交。
+工作流先严格校验 tag，再运行全量测试。两个独立的 GitHub runner 根据同一 commit
+分别生成无签名的通用 APK，其中 primary 同时生成 AAB。比较 APK 的字节内容完全一致后，
+独立签名任务才读取正式密钥，签名 APK 和 AAB，并使用 apksigcopier 验证签名后的 APK
+与独立重建结果一致。发布任务上传以下文件：
 
 - `gemsnote-<version>-android.apk`：Android 安装包。
 - `gemsnote-<version>-android.aab`：应用商店上传用 bundle，不直接安装。
 - `SHA256SUMS`：上述文件的 SHA-256 校验值。
 
 构建通过后创建 GitHub Release；不会自动上传到 Google Play。
-同名 Release 已存在时发布命令失败，不覆盖旧产物，也不移动 tag。
+同名 Release 已存在时，当前发布任务更新同名附件。发起手动构建时，从指定 tag 检出
+包含本构建脚本的源码版本。
 构建 artifact 保留 7 天；GitHub Release 附件不受此 artifact 保留期影响。
 
 ## Android 签名
@@ -46,9 +50,38 @@ Google Play 的应用签名密钥与上传密钥可能不同；使用上传密�
 | `ANDROID_KEY_ALIAS` | 密钥别名 |
 | `ANDROID_KEY_PASSWORD` | 密钥密码 |
 
-Base64 不是加密，同样必须作为 Secret 管理。工作流只在 tag 构建中将密钥解码到
+Base64 不是加密，同样必须作为 Secret 管理。工作流只在比较 APK 通过后将密钥解码到
 runner 临时目录，构建后清理；不会把它打包进 artifact。缺失凭据或无效密钥导致失败，
-不会回退到 debug 签名。尚未在本仓库远端配置或上传任何真实密钥。
+不会回退到 debug 签名。
+
+## 可复现的 Android 构建
+
+F-Droid 与 GitHub 可以使用相同的无签名构建脚本。发布工作流固定 Flutter 3.47.5、
+Temurin 17.0.21+9、Node.js 22.24.0、Android SDK 36、Build Tools 36.0.0、
+NDK 28.2.13676358 及 Gradle 9.3.1。具体值以发布工作流和 Gradle 配置为准。
+
+在干净的源码检出目录中，用发布工作流指定的服务端 commit
+`4c2ae60f1a6c7fe076b2dc2a07b0c98e82241eec` 重新生成 Mermaid 资源。
+脚本使用 npm lockfile 安装依赖，并检查生成结果的 SHA-256 与提交的 manifest 完全一致。
+更新 Mermaid 资源时，应同时更新发布工作流中的 `MERMAID_SOURCE_REF`。
+
+```sh
+bash scripts/rebuild_mermaid.sh /path/to/gemsnote-server-checkout
+env -u PUB_HOSTED_URL bash scripts/build_android_unsigned.sh
+```
+
+无签名 APK 输出为 `unsigned/app-release.apk`。可选的 `--bundle` 参数同时构建无签名 AAB。
+脚本显式设置 `GEMSNOTE_UNSIGNED_RELEASE=true`、版本号和构建号，并使用固定的 zipalign
+参数。普通本地正式发布脚本仍要求原有的四项签名变量。
+
+GitHub 的双 runner 比对用于在发布前验证可复现性。F-Droid 还需要提供相同工具链、
+源码版本和构建命令的 fdroiddata 配置，并独立验证发布的 APK。
+Flutter AOT 产物含有生成的插件注册文件绝对路径。GitHub 在
+`/tmp/gemsnote-reproducible/source` 构建，Flutter SDK、Pub 缓存和 Gradle 用户目录分别
+固定在同一父目录下的 `flutter`、`pub-cache` 和 `gradle`。
+F-Droid 构建应使用这些路径，并对可能由 Android SDK 路径或原生工具链产生的差异进行比对。
+F-Droid 可以在验证成功后分发使用原开发者签名的 APK。详情见
+[F-Droid 可复现构建指南](https://f-droid.org/docs/Reproducible_Builds/)。
 
 ## 本地构建
 
@@ -92,8 +125,8 @@ DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer \
 配置签名后先本地验证，再提交版本变更并推送新 tag：
 
 ```sh
-git tag -a 2.0.2 -m "Gemsnote Mobile 2.0.2"
-git push origin 2.0.2
+git tag -a 2.0.3 -m "Gemsnote Mobile 2.0.3"
+git push origin 2.0.3
 ```
 
 不要覆盖已有 tag；失败先查 Actions 日志，修复代码后使用新的版本 tag。

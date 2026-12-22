@@ -21,12 +21,21 @@ concurrency:
   group: mobile-release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  FLUTTER_VERSION: '3.47.5'
+  JAVA_VERSION: '17.0.21+9'
+  NODE_VERSION: '22.24.0'
+  ANDROID_BUILD_TOOLS: '36.0.0'
+  ANDROID_NDK: '28.2.13676358'
+  MERMAID_SOURCE_REF: '4c2ae60f1a6c7fe076b2dc2a07b0c98e82241eec'
+
 jobs:
   validate:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,49 +53,66 @@ jobs:
           [[ "$version" == "$tag" ]] || { echo 'Tag must match pubspec.yaml version (which must include +buildNumber)'; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   tests:
     needs: validate
     uses: ./.github/workflows/ci.yml
+    with:
+      source_ref: ${{ needs.validate.outputs.commit }}
 
   android:
     needs: [validate, tests]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    name: Build unsigned Android (${{ matrix.build }})
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [primary, rebuild]
     env:
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
       GRADLE_OPTS: '-Dorg.gradle.jvmargs="-Xmx3G -XX:MaxMetaspaceSize=1G" -Dorg.gradle.workers.max=2'
+      GRADLE_USER_HOME: /tmp/gemsnote-reproducible/gradle
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.validate.outputs.tag }}
+          ref: ${{ needs.validate.outputs.commit }}
           persist-credentials: false
-      - name: Require release signing credentials
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        shell: bash
-        run: |
-          for name in KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            [[ -n "${!name}" ]] || { echo "Missing signing secret: $name"; exit 1; }
-          done
-          umask 077
-          keystore_path="$RUNNER_TEMP/gemsnote-release.jks"
-          echo "ANDROID_KEYSTORE_PATH=$keystore_path" >> "$GITHUB_ENV"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ env.JAVA_VERSION }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.5'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
-      - run: flutter config --jdk-dir "$JAVA_HOME"
-      - run: flutter pub get --enforce-lockfile
+          cache: false
+          cache-path: /tmp/gemsnote-reproducible/flutter
+          pub-cache-path: /tmp/gemsnote-reproducible/pub-cache
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install fixed Android toolchain
+        run: sdkmanager --install "platforms;android-36" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK"
+      - name: Record build environment
+        run: |
+          java -version
+          flutter --version
+          node --version
+      - uses: actions/checkout@v7
+        with:
+          repository: gemsnote/gemsnote
+          ref: ${{ env.MERMAID_SOURCE_REF }}
+          path: mermaid-source
+          sparse-checkout: frontend
+          persist-credentials: false
+      - name: Rebuild Mermaid assets from source
+        run: bash scripts/rebuild_mermaid.sh mermaid-source
+      - name: Prepare fixed source directory
+        run: |
+          git worktree add --detach /tmp/gemsnote-reproducible/source HEAD
+          cp assets/mermaid/index.html /tmp/gemsnote-reproducible/source/assets/mermaid/
+      - run: flutter config --no-analytics --jdk-dir "$JAVA_HOME"
       - name: Use the Maven Central mirror
         if: github.event_name == 'push' || inputs.maven_central_mirror
         shell: bash
@@ -125,23 +151,79 @@ jobs:
               mirrorCentral(project.repositories)
           }
           GRADLE
-      - name: Build signed release APK and AAB
+      - name: Build unsigned release
+        working-directory: /tmp/gemsnote-reproducible/source
+        env:
+          BUILD_KIND: ${{ matrix.build }}
         run: |
-          # Flutter must regenerate release registrants without dev-only plugins.
-          build_number=$(sed -n 's/^version: [0-9]*\.[0-9]*\.[0-9]*+\([0-9][0-9]*\)$/\1/p' pubspec.yaml)
-          [[ -n "$build_number" ]] || { echo 'Missing Android build number'; exit 1; }
-          flutter build apk --release --build-name "$RELEASE_VERSION" --build-number "$build_number"
-          flutter build appbundle --release --build-name "$RELEASE_VERSION" --build-number "$build_number"
+          if [[ "$BUILD_KIND" == primary ]]; then
+            bash scripts/build_android_unsigned.sh --bundle
+          else
+            bash scripts/build_android_unsigned.sh
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-android-unsigned-${{ matrix.build }}
+          path: /tmp/gemsnote-reproducible/source/unsigned/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: [validate, android]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-android-unsigned-primary
+          path: primary
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-android-unsigned-rebuild
+          path: rebuild
+      - name: Verify independent APK rebuild
+        run: |
+          sha256sum primary/app-release.apk rebuild/app-release.apk
+          cmp primary/app-release.apk rebuild/app-release.apk
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - run: sdkmanager --install "build-tools;$ANDROID_BUILD_TOOLS"
+      - name: Install APK signature comparison tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apksigcopier
+      - name: Sign verified release artifacts
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [[ -n "${!name}" ]] || { echo "Missing signing secret: $name"; exit 1; }
+          done
+          umask 077
+          keystore_path="$RUNNER_TEMP/gemsnote-release.jks"
+          trap 'rm -f -- "$keystore_path"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          aapt=$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -n 1)
-          [[ -x "$aapt" ]] || { echo 'Android aapt not found for package version verification'; exit 1; }
-          badging=$("$aapt" dump badging build/app/outputs/flutter-apk/app-release.apk)
-          actual_version=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
-          actual_build=$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$badging")
-          [[ "$actual_version" == "$RELEASE_VERSION" && "$actual_build" == "$build_number" ]] || { echo "APK version mismatch: $actual_version+$actual_build"; exit 1; }
+          apksigner="$sdk_root/build-tools/$ANDROID_BUILD_TOOLS/apksigner"
           mkdir -p release
-          cp build/app/outputs/flutter-apk/app-release.apk "release/gemsnote-$RELEASE_VERSION-android.apk"
-          cp build/app/outputs/bundle/release/app-release.aab "release/gemsnote-$RELEASE_VERSION-android.aab"
+          apk="release/gemsnote-$RELEASE_VERSION-android.apk"
+          aab="release/gemsnote-$RELEASE_VERSION-android.aab"
+          "$apksigner" sign --ks "$keystore_path" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --alignment-preserved true --v4-signing-enabled false \
+            --out "$apk" primary/app-release.apk
+          "$apksigner" verify --verbose --print-certs "$apk"
+          PATH="$sdk_root/build-tools/$ANDROID_BUILD_TOOLS:$PATH" \
+            apksigcopier compare "$apk" --unsigned rebuild/app-release.apk
+          jarsigner -keystore "$keystore_path" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD -signedjar "$aab" primary/app-release.aab "$ANDROID_KEY_ALIAS"
+          jarsigner -verify "$aab"
           (cd release && sha256sum ./*.apk ./*.aab > SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:
@@ -149,16 +231,22 @@ jobs:
           path: release/
           if-no-files-found: error
           retention-days: 7
-      - name: Remove temporary signing file
-        if: always()
-        run: rm -f -- "$RUNNER_TEMP/gemsnote-release.jks"
 
   publish:
-    needs: [validate, android]
+    needs: [validate, sign]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+          persist-credentials: false
+      - name: Verify release tag still identifies the tested commit
+        env:
+          EXPECTED_COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_COMMIT" ]]
       - uses: actions/download-artifact@v8
         with:
           name: mobile-android-release

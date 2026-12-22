@@ -36,4 +36,4 @@ Gemsnote Mobile 使用 Flutter 开发，面向 Android 和 iOS，采用与 Web/D
 
 本客户端采用独立的 Flutter 实现，界面、网络和存储均为重新开发，与 Gemsnote Web 和 Desktop 的功能设计保持一致。
 
-项目采用 GNU GPL v2，详见 [LICENSE](LICENSE)，与 [Gemsnote 主仓库](https://github.com/gemsnote/gemsnote) 保持一致。修改和分发时请遵守相关许可证要求。
+Gemsnote Mobile 采用 GNU General Public License v3.0（GPL-3.0-only），详见 [LICENSE](LICENSE)。第三方依赖和资源遵循各自的许可证。

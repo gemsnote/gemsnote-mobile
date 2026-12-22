@@ -32,6 +32,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/unsigned/
+/mermaid-source/
 
 # Symbolication related
 app.*.symbols
